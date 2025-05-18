@@ -19,7 +19,6 @@ TMP_SCRIPT="$(mktemp)"
 LOCAL_VERSION=$(grep '^# Version:' "$SCRIPT_PATH" | awk '{print $3}')
 
 echo
-echo "🔧 Version actuelle : $LOCAL_VERSION"
 
 version_greater() {
     [ "$(echo "$1 $2" | awk '
