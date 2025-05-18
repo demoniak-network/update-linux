@@ -1,11 +1,15 @@
 #!/bin/bash
+# Version: 2.21 / 2025.05.18
+
+# Affichage de l’en-tête
 clear
-# ┌──────────────────────────────────────────────────────────────┐
-# │          🔧 Script de mise à jour système Linux             │
-# │          Auteur : Frédéric Pamart                            │
-# │          Dépôt : https://gitlab.com/demoniak/update-linux   │
-# └──────────────────────────────────────────────────────────────┘
-# Version: 2.19 / 2025.05.18
+cat <<'EOF'
+┌──────────────────────────────────────────────────────────────┐
+│          🔧 Script de mise à jour système Linux             │
+│          Auteur : Frédéric Pamart                            │
+│          Dépôt : https://gitlab.com/demoniak/update-linux   │
+└──────────────────────────────────────────────────────────────┘
+EOF
 
 ###############################################################################
 # 🔄 Auto-mise à jour depuis GitLab (si installé dans /usr/local/bin/update)
@@ -14,6 +18,7 @@ SCRIPT_PATH="$(readlink -f "$0")"
 TMP_SCRIPT="$(mktemp)"
 LOCAL_VERSION=$(grep '^# Version:' "$SCRIPT_PATH" | awk '{print $3}')
 
+echo
 echo "🔧 Version actuelle : $LOCAL_VERSION"
 
 check_for_update() {
