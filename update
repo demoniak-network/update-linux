@@ -1,5 +1,5 @@
 #!/bin/bash
-# Version: 2.36 / 2025.05.18
+# Version: 2.37 / 2025.05.18
 
 # Affichage du cartouche
 clear
@@ -90,7 +90,9 @@ fi
 
 # Traitement des options
 for arg in "$@"; do
+    [ -z "$arg" ] && continue
     case "$arg" in
+
         --no-reboot)
             AUTO_REBOOT=false
             ;;
