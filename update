@@ -1,0 +1,157 @@
+#!/bin/bash
+# Script to update system under Linux
+# Author: Frédéric Pamart
+# Version: 2.15 / 2025.05.18
+
+###############################################################################
+# 🔄 Auto-mise à jour depuis GitLab
+SCRIPT_URL="https://gitlab.com/demoniak/update-linux/-/raw/main/update.sh"
+SCRIPT_PATH="$(realpath "$0")"
+TMP_SCRIPT="$(mktemp)"
+LOCAL_VERSION=$(grep '^# Version:' "$SCRIPT_PATH" | awk '{print $3}')
+
+check_for_update() {
+    curl -fsSL "$SCRIPT_URL" -o "$TMP_SCRIPT" || return
+
+    REMOTE_VERSION=$(grep '^# Version:' "$TMP_SCRIPT" | awk '{print $3}')
+
+    if [ "$REMOTE_VERSION" != "$LOCAL_VERSION" ]; then
+        echo "🔄 Nouvelle version disponible : $REMOTE_VERSION (actuelle : $LOCAL_VERSION)"
+        echo "⚙️  Mise à jour du script local..."
+        cp "$TMP_SCRIPT" "$SCRIPT_PATH"
+        chmod +x "$SCRIPT_PATH"
+        echo "✅ Script mis à jour. Relance automatique..."
+        exec "$SCRIPT_PATH" "$@"
+        exit
+    fi
+}
+
+check_for_update "$@"
+###############################################################################
+
+clear
+set -e  # Quitter en cas d'erreur
+
+AUTO_REBOOT=true
+FORCE_REBOOT=false
+
+# Vérifie si l'utilisateur est root ou si sudo est disponible
+if ! command -v sudo >/dev/null 2>&1; then
+    if [ "$(id -u)" -ne 0 ]; then
+        echo "❌ Ce script nécessite sudo ou l'exécution en tant que root."
+        exit 1
+    else
+        SUDO=""
+    fi
+else
+    SUDO="sudo"
+fi
+
+# Traitement des options
+for arg in "$@"; do
+    case "$arg" in
+        --no-reboot)
+            AUTO_REBOOT=false
+            ;;
+        --force-reboot)
+            AUTO_REBOOT=true
+            FORCE_REBOOT=true
+            ;;
+        *)
+            echo "❌ Option inconnue : $arg"
+            echo "Utilisation : $0 [--no-reboot | --force-reboot]"
+            exit 1
+            ;;
+    esac
+done
+
+echo "🔍 Détection du système..."
+
+if [ -f /etc/os-release ]; then
+    . /etc/os-release
+else
+    echo "❌ Impossible de détecter la distribution. Fichier /etc/os-release manquant."
+    exit 1
+fi
+
+ARCHITECTURE=$(uname -m)
+
+# Affichage plus complet de l'OS
+if [ -n "$PRETTY_NAME" ]; then
+    OS_DISPLAY="$PRETTY_NAME"
+else
+    OS_DISPLAY="$NAME $VERSION_ID"
+fi
+
+echo "📦 Mise à jour pour : $OS_DISPLAY ($ID, $ARCHITECTURE)"
+
+case "$ID" in
+    ubuntu|debian)
+        echo "➡ Mise à jour avec APT"
+        $SUDO apt update
+        $SUDO apt full-upgrade -y
+        $SUDO apt autoremove -y
+        $SUDO apt autoclean -y
+        ;;
+    rhel|centos|fedora)
+        echo "➡ Mise à jour avec DNF"
+        $SUDO dnf upgrade --refresh -y
+        $SUDO dnf autoremove -y
+        ;;
+    *)
+        echo "❌ Distribution non prise en charge : $ID"
+        exit 2
+        ;;
+esac
+
+echo "✅ Mise à jour terminée."
+
+# Vérification du besoin de redémarrer
+echo "🔄 Vérification si un redémarrage est nécessaire..."
+
+REBOOT_NEEDED=false
+
+if [ -f /var/run/reboot-required ]; then
+    REBOOT_NEEDED=true
+elif [[ "$ID" == "rhel" || "$ID" == "centos" || "$ID" == "fedora" ]]; then
+    if command -v needs-restarting >/dev/null 2>&1; then
+        needs-restarting -r >/dev/null 2>&1
+        if [ $? -eq 1 ]; then
+            REBOOT_NEEDED=true
+        fi
+    fi
+fi
+
+if $FORCE_REBOOT || $REBOOT_NEEDED; then
+    echo "⚠️  Un redémarrage est nécessaire."
+
+    if $AUTO_REBOOT; then
+        echo "🔁 Redémarrage automatique dans 10 secondes. Appuie sur Ctrl+C pour annuler."
+
+        BAR=""
+        TOTAL=10
+
+        for i in $(seq 1 $TOTAL); do
+            BAR="${BAR}#"
+            PERCENT=$((i * 100 / TOTAL))
+            printf "\r🔁 [%s%s] %3d%%" "$BAR" "$(printf '%*s' $((TOTAL - i)) "")" "$PERCENT"
+            sleep 1
+        done
+
+        echo -e "\n⏳ Temps écoulé. Redémarrage..."
+        $SUDO reboot
+    else
+        read -rp "❓ Souhaitez-vous redémarrer maintenant ? (o/N) : " ANSWER
+        if [[ "$ANSWER" =~ ^[oOyY]$ ]]; then
+            echo "🔁 Redémarrage en cours..."
+            $SUDO reboot
+        else
+            echo "ℹ️  Vous pouvez redémarrer plus tard avec la commande : sudo reboot"
+        fi
+    fi
+else
+    echo "✅ Aucun redémarrage nécessaire."
+    if ! $AUTO_REBOOT; then
+        echo "ℹ️  Redémarrage ignoré à la demande de l'utilisateur (--no-reboot)."
+    fi
+fi
