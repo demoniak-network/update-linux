@@ -35,27 +35,22 @@ check_for_update() {
 
         if version_greater "$REMOTE_VERSION" "$LOCAL_VERSION"; then
             echo "🔄 Nouvelle version disponible : $REMOTE_VERSION"
-            echo "⚙️  Mise à jour du script local..."
+            echo "⚙️  Préparation de la mise à jour..."
 
-            if [ -w "$SCRIPT_PATH" ]; then
-                cp "$TMP_SCRIPT" "$SCRIPT_PATH"
-                chmod +x "$SCRIPT_PATH"
-            elif command -v sudo >/dev/null 2>&1; then
-                sudo cp "$TMP_SCRIPT" "$SCRIPT_PATH" && sudo chmod +x "$SCRIPT_PATH"
-            else
-                echo "❌ Impossible de mettre à jour automatiquement (pas de droits suffisants)."
-                echo "👉 Vous pouvez le faire manuellement avec :"
-                echo "   curl -fsSL \"$SCRIPT_URL\" -o \"$SCRIPT_PATH\" && chmod +x \"$SCRIPT_PATH\""
-                return
-            fi
+            INSTALLER=$(mktemp)
+            cat <<EOF > "$INSTALLER"
+#!/bin/bash
+echo "🔐 Mise à jour du script avec sudo..."
+sudo cp "$TMP_SCRIPT" "$SCRIPT_PATH" && sudo chmod +x "$SCRIPT_PATH"
+echo "✅ Script mis à jour. Relance..."
+exec "$SCRIPT_PATH" "$@"
+EOF
+            chmod +x "$INSTALLER"
 
-            echo "✅ Script mis à jour avec succès."
-            echo "⏳ Relance automatique dans 5 secondes..."
-            sleep 5
-
-            exec "$SCRIPT_PATH" "$@"
-            echo "❌ Échec de relance automatique."
-            exit 1
+            echo "⏳ Mise à jour dans 3 secondes..."
+            sleep 3
+            exec "$INSTALLER" "$@"
+            exit
         else
             echo "✅ Le script est à jour."
         fi
