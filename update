@@ -34,9 +34,21 @@ check_for_update() {
         REMOTE_VERSION=$(grep '^# Version:' "$TMP_SCRIPT" | awk '{print $3}')
         if version_greater "$REMOTE_VERSION" "$LOCAL_VERSION"; then
             echo "🔄 Nouvelle version disponible : $REMOTE_VERSION"
+
             echo "⚙️  Mise à jour du script local..."
-            cp "$TMP_SCRIPT" "$SCRIPT_PATH"
-            chmod +x "$SCRIPT_PATH"
+
+            if [ -w "$SCRIPT_PATH" ]; then
+                cp "$TMP_SCRIPT" "$SCRIPT_PATH"
+            else
+                echo "🔐 Permission requise pour mettre à jour $SCRIPT_PATH"
+                command -v sudo >/dev/null || {
+                    echo "❌ 'sudo' non disponible. Impossible de mettre à jour automatiquement."
+                    return
+                }
+                sudo cp "$TMP_SCRIPT" "$SCRIPT_PATH"
+                sudo chmod +x "$SCRIPT_PATH"
+            fi
+
             echo "✅ Script mis à jour. Relance automatique..."
             exec "$SCRIPT_PATH" "$@"
             exit
