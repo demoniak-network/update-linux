@@ -1,7 +1,11 @@
 #!/bin/bash
-# Script to update system under Linux
-# Author: Frédéric Pamart
-# Version: 2.16 / 2025.05.18
+# ┌──────────────────────────────────────────────────────────────┐
+# │          🔧 Script de mise à jour système Linux             │
+# │          Auteur : Frédéric Pamart                            │
+# │          Version : 2.16 / 2025.05.18                         │
+# │          Dépôt : https://gitlab.com/demoniak/update-linux   │
+# └──────────────────────────────────────────────────────────────┘
+
 clear
 
 ###############################################################################
@@ -16,7 +20,6 @@ echo "🔧 Version actuelle : $LOCAL_VERSION"
 check_for_update() {
     if curl -fsSL "$SCRIPT_URL" -o "$TMP_SCRIPT"; then
         REMOTE_VERSION=$(grep '^# Version:' "$TMP_SCRIPT" | awk '{print $3}')
-
         if [ "$REMOTE_VERSION" != "$LOCAL_VERSION" ]; then
             echo "🔄 Nouvelle version disponible : $REMOTE_VERSION"
             echo "⚙️  Mise à jour du script local..."
