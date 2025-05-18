@@ -10,19 +10,25 @@ SCRIPT_PATH="$(readlink -f "$0")"
 TMP_SCRIPT="$(mktemp)"
 LOCAL_VERSION=$(grep '^# Version:' "$SCRIPT_PATH" | awk '{print $3}')
 
+echo "🔧 Version actuelle : $LOCAL_VERSION"
+
 check_for_update() {
-    curl -fsSL "$SCRIPT_URL" -o "$TMP_SCRIPT" || return
+    if curl -fsSL "$SCRIPT_URL" -o "$TMP_SCRIPT"; then
+        REMOTE_VERSION=$(grep '^# Version:' "$TMP_SCRIPT" | awk '{print $3}')
 
-    REMOTE_VERSION=$(grep '^# Version:' "$TMP_SCRIPT" | awk '{print $3}')
-
-    if [ "$REMOTE_VERSION" != "$LOCAL_VERSION" ]; then
-        echo "🔄 Nouvelle version disponible : $REMOTE_VERSION (actuelle : $LOCAL_VERSION)"
-        echo "⚙️  Mise à jour du script local..."
-        cp "$TMP_SCRIPT" "$SCRIPT_PATH"
-        chmod +x "$SCRIPT_PATH"
-        echo "✅ Script mis à jour. Relance automatique..."
-        exec "$SCRIPT_PATH" "$@"
-        exit
+        if [ "$REMOTE_VERSION" != "$LOCAL_VERSION" ]; then
+            echo "🔄 Nouvelle version disponible : $REMOTE_VERSION"
+            echo "⚙️  Mise à jour du script local..."
+            cp "$TMP_SCRIPT" "$SCRIPT_PATH"
+            chmod +x "$SCRIPT_PATH"
+            echo "✅ Script mis à jour. Relance automatique..."
+            exec "$SCRIPT_PATH" "$@"
+            exit
+        else
+            echo "✅ Le script est à jour."
+        fi
+    else
+        echo "⚠️  Impossible de vérifier les mises à jour (connexion ou URL invalide)."
     fi
 }
 
