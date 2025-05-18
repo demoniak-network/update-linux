@@ -1,12 +1,11 @@
 #!/bin/bash
+clear
 # ┌──────────────────────────────────────────────────────────────┐
 # │          🔧 Script de mise à jour système Linux             │
 # │          Auteur : Frédéric Pamart                            │
 # │          Dépôt : https://gitlab.com/demoniak/update-linux   │
 # └──────────────────────────────────────────────────────────────┘
-# Version: 2.18 / 2025.05.18
-
-clear
+# Version: 2.19 / 2025.05.18
 
 ###############################################################################
 # 🔄 Auto-mise à jour depuis GitLab (si installé dans /usr/local/bin/update)
