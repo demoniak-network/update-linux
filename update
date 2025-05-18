@@ -2,6 +2,7 @@
 # Script to update system under Linux
 # Author: Frédéric Pamart
 # Version: 2.15 / 2025.05.18
+clear
 
 ###############################################################################
 # 🔄 Auto-mise à jour depuis GitLab (si installé dans /usr/local/bin/update)
@@ -35,7 +36,6 @@ check_for_update() {
 check_for_update "$@"
 ###############################################################################
 
-clear
 set -e  # Quitter en cas d'erreur
 
 AUTO_REBOOT=true
