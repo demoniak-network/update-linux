@@ -4,11 +4,11 @@
 # Affichage de l’en-tête
 clear
 cat <<'EOF'
-┌──────────────────────────────────────────────────────────────┐
-│          🔧 Script de mise à jour système Linux             │
-│          Auteur : Frédéric Pamart                            │
-│          Dépôt : https://gitlab.com/demoniak/update-linux   │
-└──────────────────────────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────┐
+│ 🔧 Script de mise à jour système Linux                     │
+│ Auteur : Frédéric Pamart                                   │
+│ Dépôt : https://gitlab.com/demoniak/update-linux           │
+└────────────────────────────────────────────────────────────┘
 EOF
 
 ###############################################################################
