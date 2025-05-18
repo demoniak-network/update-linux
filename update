@@ -1,5 +1,5 @@
 #!/bin/bash
-# Version: 2.32 / 2025.05.18
+# Version: 2.33 / 2025.05.18
 
 # Affichage du cartouche
 clear
@@ -34,7 +34,6 @@ check_for_update() {
         REMOTE_VERSION=$(grep '^# Version:' "$TMP_SCRIPT" | awk '{print $3}')
         if version_greater "$REMOTE_VERSION" "$LOCAL_VERSION"; then
             echo "🔄 Nouvelle version disponible : $REMOTE_VERSION"
-
             echo "⚙️  Mise à jour du script local..."
 
             if [ -w "$SCRIPT_PATH" ]; then
@@ -49,7 +48,8 @@ check_for_update() {
                 sudo chmod +x "$SCRIPT_PATH"
             fi
 
-            echo "✅ Script mis à jour. Relance automatique..."
+            echo "✅ Script mis à jour. Relance automatique dans 5 secondes..."
+            sleep 5
             exec "$SCRIPT_PATH" "$@"
             exit
         else
@@ -59,6 +59,7 @@ check_for_update() {
         echo "⚠️  Impossible de vérifier les mises à jour (connexion ou URL invalide)."
     fi
 }
+
 
 check_for_update "$@"
 ###############################################################################
