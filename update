@@ -38,9 +38,9 @@ check_for_update() {
     echo "🌐 Vérification de mise à jour sur GitLab..."
     if curl -fsSL "$SCRIPT_URL" -o "$TMP_SCRIPT"; then
         REMOTE_VERSION=$(grep '^# Version:' "$TMP_SCRIPT" | awk '{print $3}')
-        echo "🔎 Version distante : $REMOTE_VERSION"
         echo "🔎 Version locale   : $LOCAL_VERSION"
-
+        echo "🔎 Version distante : $REMOTE_VERSION"
+        
         if version_greater "$REMOTE_VERSION" "$LOCAL_VERSION"; then
             echo "🔄 Nouvelle version disponible : $REMOTE_VERSION"
             echo "⚙️  Préparation de la mise à jour..."
