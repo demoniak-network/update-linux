@@ -1,5 +1,5 @@
 #!/bin/bash
-# Version: 2.34 / 2025.05.18
+# Version: 2.35 / 2025.05.18
 
 # Affichage du cartouche
 clear
@@ -32,26 +32,30 @@ version_greater() {
 check_for_update() {
     if curl -fsSL "$SCRIPT_URL" -o "$TMP_SCRIPT"; then
         REMOTE_VERSION=$(grep '^# Version:' "$TMP_SCRIPT" | awk '{print $3}')
+
         if version_greater "$REMOTE_VERSION" "$LOCAL_VERSION"; then
             echo "🔄 Nouvelle version disponible : $REMOTE_VERSION"
             echo "⚙️  Mise à jour du script local..."
 
             if [ -w "$SCRIPT_PATH" ]; then
                 cp "$TMP_SCRIPT" "$SCRIPT_PATH"
+                chmod +x "$SCRIPT_PATH"
+            elif command -v sudo >/dev/null 2>&1; then
+                sudo cp "$TMP_SCRIPT" "$SCRIPT_PATH" && sudo chmod +x "$SCRIPT_PATH"
             else
-                echo "🔐 Permission requise pour mettre à jour $SCRIPT_PATH"
-                command -v sudo >/dev/null || {
-                    echo "❌ 'sudo' non disponible. Impossible de mettre à jour automatiquement."
-                    return
-                }
-                sudo cp "$TMP_SCRIPT" "$SCRIPT_PATH"
-                sudo chmod +x "$SCRIPT_PATH"
+                echo "❌ Impossible de mettre à jour automatiquement (pas de droits suffisants)."
+                echo "👉 Vous pouvez le faire manuellement avec :"
+                echo "   curl -fsSL \"$SCRIPT_URL\" -o \"$SCRIPT_PATH\" && chmod +x \"$SCRIPT_PATH\""
+                return
             fi
 
-            echo "✅ Script mis à jour. Relance automatique dans 5 secondes..."
+            echo "✅ Script mis à jour avec succès."
+            echo "⏳ Relance automatique dans 5 secondes..."
             sleep 5
+
             exec "$SCRIPT_PATH" "$@"
-            exit
+            echo "❌ Échec de relance automatique."
+            exit 1
         else
             echo "✅ Le script est à jour."
         fi
@@ -59,7 +63,6 @@ check_for_update() {
         echo "⚠️  Impossible de vérifier les mises à jour (connexion ou URL invalide)."
     fi
 }
-
 
 check_for_update "$@"
 ###############################################################################
