@@ -1,7 +1,7 @@
 #!/bin/bash
-# Version: 2.31 / 2025.05.18
+# Version: 2.32 / 2025.05.18
 
-# Affichage de l’en-tête
+# Affichage du cartouche
 clear
 cat <<'EOF'
 ┌────────────────────────────────────────────────────────────┐
@@ -12,7 +12,7 @@ cat <<'EOF'
 EOF
 
 ###############################################################################
-# 🔄 Auto-mise à jour depuis GitLab (si installé dans /usr/local/bin/update)
+# 🔄 Auto-mise à jour depuis GitLab
 SCRIPT_URL="https://gitlab.com/demoniak/update-linux/-/raw/main/update"
 SCRIPT_PATH="$(readlink -f "$0")"
 TMP_SCRIPT="$(mktemp)"
@@ -21,10 +21,18 @@ LOCAL_VERSION=$(grep '^# Version:' "$SCRIPT_PATH" | awk '{print $3}')
 echo
 echo "🔧 Version actuelle : $LOCAL_VERSION"
 
+version_greater() {
+    if command -v dpkg >/dev/null 2>&1; then
+        dpkg --compare-versions "$1" gt "$2"
+    else
+        [ "$(printf '%s\n%s' "$1" "$2" | sort -V | head -n1)" != "$2" ]
+    fi
+}
+
 check_for_update() {
     if curl -fsSL "$SCRIPT_URL" -o "$TMP_SCRIPT"; then
         REMOTE_VERSION=$(grep '^# Version:' "$TMP_SCRIPT" | awk '{print $3}')
-        if [ "$(printf '%s\n%s' "$REMOTE_VERSION" "$LOCAL_VERSION" | sort -V | tail -n1)" != "$LOCAL_VERSION" ]; then
+        if version_greater "$REMOTE_VERSION" "$LOCAL_VERSION"; then
             echo "🔄 Nouvelle version disponible : $REMOTE_VERSION"
             echo "⚙️  Mise à jour du script local..."
             cp "$TMP_SCRIPT" "$SCRIPT_PATH"
@@ -126,7 +134,7 @@ REBOOT_NEEDED=false
 
 if [ -f /var/run/reboot-required ]; then
     REBOOT_NEEDED=true
-elif [[ "$ID" == "rhel" || "$ID" == "centos" || "$ID" == "fedora" ]]; then
+elif [[ "$ID" =~ (rhel|centos|fedora|rocky) ]]; then
     if command -v needs-restarting >/dev/null 2>&1; then
         needs-restarting -r >/dev/null 2>&1
         if [ $? -eq 1 ]; then
