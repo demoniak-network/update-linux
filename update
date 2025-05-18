@@ -30,8 +30,11 @@ version_greater() {
 }
 
 check_for_update() {
+    echo "🌐 Vérification de mise à jour sur GitLab..."
     if curl -fsSL "$SCRIPT_URL" -o "$TMP_SCRIPT"; then
         REMOTE_VERSION=$(grep '^# Version:' "$TMP_SCRIPT" | awk '{print $3}')
+        echo "🔎 Version distante : $REMOTE_VERSION"
+        echo "🔎 Version locale   : $LOCAL_VERSION"
 
         if version_greater "$REMOTE_VERSION" "$LOCAL_VERSION"; then
             echo "🔄 Nouvelle version disponible : $REMOTE_VERSION"
@@ -55,9 +58,10 @@ EOF
             echo "✅ Le script est à jour."
         fi
     else
-        echo "⚠️  Impossible de vérifier les mises à jour (connexion ou URL invalide)."
+        echo "❌ Impossible de télécharger le script distant."
     fi
 }
+
 
 check_for_update "$@"
 ###############################################################################
