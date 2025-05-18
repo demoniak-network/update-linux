@@ -1,5 +1,5 @@
 #!/bin/bash
-# Version: 2.35 / 2025.05.18
+# Version: 2.36 / 2025.05.18
 
 # Affichage du cartouche
 clear
@@ -22,11 +22,17 @@ echo
 echo "🔧 Version actuelle : $LOCAL_VERSION"
 
 version_greater() {
-    if command -v dpkg >/dev/null 2>&1; then
-        dpkg --compare-versions "$1" gt "$2"
-    else
-        [ "$(printf '%s\n%s' "$1" "$2" | sort -V | head -n1)" != "$2" ]
-    fi
+    [ "$(echo "$1 $2" | awk '
+    function vercmp(a, b, i, n1, n2) {
+        n1 = split(a, A, /[.-]/)
+        n2 = split(b, B, /[.-]/)
+        for (i = 1; i <= n1 || i <= n2; i++) {
+            if (A[i]+0 > B[i]+0) return 1
+            if (A[i]+0 < B[i]+0) return 0
+        }
+        return 0
+    }
+    { if (vercmp($1, $2)) print "yes"; else print "no" }')" = "yes" ]
 }
 
 check_for_update() {
@@ -58,10 +64,9 @@ EOF
             echo "✅ Le script est à jour."
         fi
     else
-        echo "❌ Impossible de télécharger le script distant."
+        echo "❌ Impossible de vérifier les mises à jour sur GitLab."
     fi
 }
-
 
 check_for_update "$@"
 ###############################################################################
