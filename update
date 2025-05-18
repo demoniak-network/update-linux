@@ -4,9 +4,9 @@
 # Version: 2.15 / 2025.05.18
 
 ###############################################################################
-# 🔄 Auto-mise à jour depuis GitLab
-SCRIPT_URL="https://gitlab.com/demoniak/update-linux/-/raw/main/update.sh"
-SCRIPT_PATH="$(realpath "$0")"
+# 🔄 Auto-mise à jour depuis GitLab (si installé dans /usr/local/bin/update)
+SCRIPT_URL="https://gitlab.com/demoniak/update-linux/-/raw/main/update"
+SCRIPT_PATH="$(readlink -f "$0")"
 TMP_SCRIPT="$(mktemp)"
 LOCAL_VERSION=$(grep '^# Version:' "$SCRIPT_PATH" | awk '{print $3}')
 
