@@ -1,5 +1,5 @@
 #!/bin/bash
-# Version: 2.30 / 2025.05.18
+# Version: 2.31 / 2025.05.18
 
 # Affichage de l’en-tête
 clear
@@ -24,7 +24,7 @@ echo "🔧 Version actuelle : $LOCAL_VERSION"
 check_for_update() {
     if curl -fsSL "$SCRIPT_URL" -o "$TMP_SCRIPT"; then
         REMOTE_VERSION=$(grep '^# Version:' "$TMP_SCRIPT" | awk '{print $3}')
-        if [ "$REMOTE_VERSION" != "$LOCAL_VERSION" ]; then
+        if [ "$(printf '%s\n%s' "$REMOTE_VERSION" "$LOCAL_VERSION" | sort -V | tail -n1)" != "$LOCAL_VERSION" ]; then
             echo "🔄 Nouvelle version disponible : $REMOTE_VERSION"
             echo "⚙️  Mise à jour du script local..."
             cp "$TMP_SCRIPT" "$SCRIPT_PATH"
