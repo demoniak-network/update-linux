@@ -46,4 +46,6 @@
 Exécute cette commande sur n’importe quelle machine :
 
 ```bash
-sudo install -Dm755 <(curl -fsSL https://gitlab.com/demoniak/update-linux/-/raw/main/update) /usr/local/bin/update
+curl -fsSL https://gitlab.com/demoniak/update-linux/-/raw/main/update -o /tmp/update
+sudo install -Dm755 /tmp/update /usr/local/bin/update
+```
