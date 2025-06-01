@@ -1,11 +1,11 @@
 #!/bin/bash
-# Version: 2.37 / 2025.05.18
+# Version: 2.38 / 2025.06.01
 
 # Affichage du cartouche
 clear
 cat <<'EOF'
 ┌────────────────────────────────────────────────────────────┐
-│ 🔧 Script de mise à jour système Linux                     │
+│ 🔧 Script de mise à jour système Linux                    │
 │ Auteur : Frédéric Pamart                                   │
 │ Dépôt : https://gitlab.com/demoniak/update-linux           │
 └────────────────────────────────────────────────────────────┘
@@ -130,8 +130,11 @@ echo "📦 Mise à jour pour : $OS_DISPLAY ($ID, $ARCHITECTURE)"
 case "$ID" in
     ubuntu|debian|linuxmint|zorin)
         echo "➡ Mise à jour avec APT"
-        $SUDO apt update
-        $SUDO apt full-upgrade -y
+        export DEBIAN_FRONTEND=noninteractive
+        export NEEDRESTART_SUSPEND=1
+        $SUDO apt -o Dpkg::Options::="--force-confdef" \
+            -o Dpkg::Options::="--force-confold" \
+            full-upgrade
         $SUDO apt autoremove -y
         $SUDO apt autoclean -y
         ;;
@@ -139,6 +142,7 @@ case "$ID" in
         echo "➡ Mise à jour avec DNF"
         $SUDO dnf upgrade --refresh -y
         $SUDO dnf autoremove -y
+        $SUDO dnf clean all
         ;;
     *)
         echo "❌ Distribution non prise en charge : $ID"
