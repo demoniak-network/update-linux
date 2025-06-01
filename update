@@ -1,5 +1,5 @@
 #!/bin/bash
-# Version: 2.39 / 2025.06.01
+# Version: 2.40.0 / 2025.06.01
 
 # Affichage du cartouche
 clear
@@ -134,7 +134,7 @@ case "$ID" in
         export NEEDRESTART_SUSPEND=1
         $SUDO apt -o Dpkg::Options::="--force-confdef" \
             -o Dpkg::Options::="--force-confold" \
-            full-upgrade
+            full-upgrade -y
         $SUDO apt autoremove -y
         $SUDO apt autoclean -y
         ;;
