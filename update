@@ -1,5 +1,5 @@
 #!/bin/bash
-# Version: 2.40.0 / 2025.06.01
+# Version: 2.40.1 / 2025.06.01
 
 # Affichage du cartouche
 clear
@@ -131,12 +131,13 @@ case "$ID" in
     ubuntu|debian|linuxmint|zorin)
         echo "➡ Mise à jour avec APT"
         export DEBIAN_FRONTEND=noninteractive
-        export NEEDRESTART_SUSPEND=1
-        $SUDO apt -o Dpkg::Options::="--force-confdef" \
+        export NEEDRESTART_SUSPEND=1 # Pour éviter les prompts de needrestart pendant la màj
+        $SUDO /usr/bin/apt update # Bonne pratique d'ajouter un update avant full-upgrade
+        $SUDO /usr/bin/apt -o Dpkg::Options::="--force-confdef" \
             -o Dpkg::Options::="--force-confold" \
             full-upgrade -y
-        $SUDO apt autoremove -y
-        $SUDO apt autoclean -y
+        $SUDO /usr/bin/apt autoremove -y
+        $SUDO /usr/bin/apt autoclean -y
         ;;
     rhel|centos|fedora|rocky)
         echo "➡ Mise à jour avec DNF"
