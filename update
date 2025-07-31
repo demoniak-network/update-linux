@@ -1,9 +1,10 @@
 #!/bin/bash
-# Version: 2.41.0 / 2025.07.31
+# Version: 2.43.0 / 2025.07.31
 
 # 🔧 Variables modifiables
-AUTO_REBOOT=true      # Redémarrage automatique si nécessaire
-FORCE_REBOOT=false    # Forcer le redémarrage même s'il n'est pas détecté
+AUTO_REBOOT=true       # Redémarrage automatique si nécessaire
+FORCE_REBOOT=false     # Forcer le redémarrage même s'il n'est pas détecté
+DNF_OPTIMIZE=false     # Optimiser le fichier /etc/dnf/dnf.conf si demandé
 
 # Fonction d'affichage de l'aide
 show_help() {
@@ -16,6 +17,7 @@ show_help() {
 │ Options disponibles :                                                      │
 │   --no-reboot      Ne pas redémarrer automatiquement après la mise à jour  │
 │   --force-reboot   Forcer un redémarrage même s'il n'est pas détecté       │
+│   --dnf-optimize   Optimise DNF (miroirs rapides, + téléchargements, etc.) │
 │   --help, -h       Affiche ce message d'aide et quitte                     │
 │                                                                            │
 │ Variables modifiables (en haut du script) :                                │
@@ -113,6 +115,9 @@ for arg in "$@"; do
             AUTO_REBOOT=true
             FORCE_REBOOT=true
             ;;
+        --dnf-optimize)
+            DNF_OPTIMIZE=true
+            ;;
         --help|-h)
             show_help
             exit 0
@@ -124,6 +129,39 @@ for arg in "$@"; do
             ;;
     esac
 done
+
+# Fonction d’optimisation de DNF (ajout ou modification propre)
+optimize_dnf() {
+    echo "⚙️  Optimisation de DNF..."
+    DNF_CONF="/etc/dnf/dnf.conf"
+
+    declare -A DNF_OPTIONS=(
+        [fastestmirror]="True"
+        [max_parallel_downloads]="10"
+        [defaultyes]="True"
+        [keepcache]="True"
+        [install_weak_deps]="False"
+        [clean_requirements_on_remove]="True"
+    )
+
+    $SUDO cp "$DNF_CONF" "$DNF_CONF.bak.$(date +%F_%T)" 2>/dev/null || true
+
+    # Si le fichier n'existe pas, on le crée avec [main]
+    if ! grep -q "^\[main\]" "$DNF_CONF" 2>/dev/null; then
+        echo "[main]" | $SUDO tee -a "$DNF_CONF" > /dev/null
+    fi
+
+    for key in "${!DNF_OPTIONS[@]}"; do
+        value="${DNF_OPTIONS[$key]}"
+        if grep -qE "^\s*$key\s*=" "$DNF_CONF"; then
+            $SUDO sed -i "s|^\s*$key\s*=.*|$key=$value|" "$DNF_CONF"
+        else
+            $SUDO sed -i "/^\[main\]/a $key=$value" "$DNF_CONF"
+        fi
+    done
+
+    echo "✅ Fichier $DNF_CONF optimisé (sauvegarde réalisée si existant)."
+}
 
 echo "🔍 Détection du système..."
 
@@ -145,11 +183,15 @@ fi
 
 echo "📦 Mise à jour pour : $OS_DISPLAY ($ID, $ARCHITECTURE)"
 
+if $DNF_OPTIMIZE && [[ "$ID" =~ (rhel|centos|fedora|rocky|almalinux) ]]; then
+    optimize_dnf
+fi
+
 case "$ID" in
     ubuntu|debian|linuxmint|zorin)
         echo "➡ Mise à jour avec APT"
         export DEBIAN_FRONTEND=noninteractive
-        export NEEDRESTART_SUSPEND=1 # Pour éviter les prompts de needrestart pendant la màj
+        export NEEDRESTART_SUSPEND=1
         $SUDO /usr/bin/apt update
         $SUDO /usr/bin/apt -o Dpkg::Options::="--force-confdef" \
             -o Dpkg::Options::="--force-confold" \
@@ -157,7 +199,7 @@ case "$ID" in
         $SUDO /usr/bin/apt autoremove -y
         $SUDO /usr/bin/apt autoclean -y
         ;;
-    rhel|centos|fedora|rocky)
+    rhel|centos|fedora|rocky|almalinux)
         echo "➡ Mise à jour avec DNF"
         $SUDO dnf upgrade --refresh -y
         $SUDO dnf autoremove -y
@@ -176,13 +218,11 @@ echo "🔄 Vérification si un redémarrage est nécessaire..."
 
 REBOOT_NEEDED=false
 
-# Détection Debian/Ubuntu standard
 if [ -f /var/run/reboot-required ]; then
     REBOOT_NEEDED=true
 fi
 
-# Détection RHEL-like via needs-restarting
-if [[ "$ID" =~ (rhel|centos|fedora|rocky) ]]; then
+if [[ "$ID" =~ (rhel|centos|fedora|rocky|almalinux) ]]; then
     if command -v needs-restarting >/dev/null 2>&1; then
         if needs-restarting -r >/dev/null 2>&1; then
             :
@@ -192,7 +232,6 @@ if [[ "$ID" =~ (rhel|centos|fedora|rocky) ]]; then
     fi
 fi
 
-# Détection noyau plus récent installé mais non actif
 CURRENT_KERNEL=$(uname -r)
 LATEST_KERNEL=$(ls -v /boot/vmlinuz-* | grep -v rescue | sed 's|/boot/vmlinuz-||' | tail -n1)
 
