@@ -1,15 +1,33 @@
 #!/bin/bash
-# Version: 2.40.2 / 2025.07.30
+# Version: 2.41.0 / 2025.07.31
+
+# 🔧 Variables modifiables
+AUTO_REBOOT=true      # Redémarrage automatique si nécessaire
+FORCE_REBOOT=false    # Forcer le redémarrage même s'il n'est pas détecté
+
+# Fonction d'affichage de l'aide
+show_help() {
+    cat <<'EOF'
+┌────────────────────────────────────────────────────────────────────────────┐
+│ Script de mise à jour système Linux                                        │
+│ Auteur : Frédéric Pamart                                                   │
+│ Dépôt : https://gitlab.com/demoniak/update-linux                           │
+│                                                                            │
+│ Options disponibles :                                                      │
+│   --no-reboot      Ne pas redémarrer automatiquement après la mise à jour  │
+│   --force-reboot   Forcer un redémarrage même s'il n'est pas détecté       │
+│   --help, -h       Affiche ce message d'aide et quitte                     │
+│                                                                            │
+│ Variables modifiables (en haut du script) :                                │
+│   AUTO_REBOOT     = true  → Active le redémarrage automatique              │
+│   FORCE_REBOOT    = false → Forcer le redémarrage même sans détection      │
+└────────────────────────────────────────────────────────────────────────────┘
+EOF
+}
 
 # Affichage du cartouche
 clear
-cat <<'EOF'
-┌──────────────────────────────────────────────────────────────────┐
-│ Script de mise à jour système Linux                              │
-│ Auteur : Frédéric Pamart                                         │
-│ Dépôt : https://gitlab.com/demoniak/update-linux                 │
-└──────────────────────────────────────────────────────────────────┘
-EOF
+show_help
 
 ###############################################################################
 # 🔄 Auto-mise à jour depuis GitLab
@@ -72,9 +90,6 @@ check_for_update "$@"
 
 set -e  # Quitter en cas d'erreur
 
-AUTO_REBOOT=true
-FORCE_REBOOT=false
-
 # Vérifie si l'utilisateur est root ou si sudo est disponible
 if ! command -v sudo >/dev/null 2>&1; then
     if [ "$(id -u)" -ne 0 ]; then
@@ -91,7 +106,6 @@ fi
 for arg in "$@"; do
     [ -z "$arg" ] && continue
     case "$arg" in
-
         --no-reboot)
             AUTO_REBOOT=false
             ;;
@@ -99,9 +113,13 @@ for arg in "$@"; do
             AUTO_REBOOT=true
             FORCE_REBOOT=true
             ;;
+        --help|-h)
+            show_help
+            exit 0
+            ;;
         *)
             echo "❌ Option inconnue : $arg"
-            echo "Utilisation : $0 [--no-reboot | --force-reboot]"
+            echo "Utilisez --help pour voir les options disponibles."
             exit 1
             ;;
     esac
@@ -132,7 +150,7 @@ case "$ID" in
         echo "➡ Mise à jour avec APT"
         export DEBIAN_FRONTEND=noninteractive
         export NEEDRESTART_SUSPEND=1 # Pour éviter les prompts de needrestart pendant la màj
-        $SUDO /usr/bin/apt update # Bonne pratique d'ajouter un update avant full-upgrade
+        $SUDO /usr/bin/apt update
         $SUDO /usr/bin/apt -o Dpkg::Options::="--force-confdef" \
             -o Dpkg::Options::="--force-confold" \
             full-upgrade -y
@@ -153,7 +171,7 @@ esac
 
 echo "✅ Mise à jour terminée."
 
-# Vérification du besoin de redémarrer
+# Vérification du besoin de redémarrage
 echo "🔄 Vérification si un redémarrage est nécessaire..."
 
 REBOOT_NEEDED=false
