@@ -37,20 +37,21 @@
 
 | Option             | Description                                                  |
 |--------------------|--------------------------------------------------------------|
-| `--no-reboot`      | Ne pas redémarrer automatiquement après mise à jour         |
+| `--no-reboot`      | Ne pas redémarrer automatiquement après mise à jour          |
 | `--force-reboot`   | Forcer un redémarrage même si non détecté comme nécessaire   |
-| `--help`, `-h`     | Afficher l’aide et quitter sans exécuter les mises à jour    |
-
+| `--dnf-optimize`   | Optimise DNF (miroirs rapides, téléchargements parallèles…)  |
+| `--help`, `-h`     | Affiche l’aide sans exécuter la mise à jour                  |
 ---
 
 ## 🛠️ Variables configurables
 
 Les variables suivantes peuvent être modifiées en haut du script :
 
-| Variable        | Valeur par défaut | Description                                                  |
-|------------------|-------------------|--------------------------------------------------------------|
-| `AUTO_REBOOT`    | `true`            | Active le redémarrage automatique si requis                  |
-| `FORCE_REBOOT`   | `false`           | Forcer le redémarrage même si le système ne le demande pas   |
+| Variable         | Valeur par défaut | Description                                                      |
+|------------------|-------------------|------------------------------------------------------------------|
+| `AUTO_REBOOT`    | `true`            | Active le redémarrage automatique si requis                      |
+| `FORCE_REBOOT`   | `false`           | Forcer le redémarrage même si le système ne le demande pas       |
+| `DNF_OPTIMIZE`   | `false`           | Active l’optimisation de DNF (utile si l’option n’est pas passée)|
 
 ---
 
