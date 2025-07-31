@@ -15,7 +15,7 @@ show_help() {
 │ Dépôt : https://gitlab.com/demoniak/update-linux                           │
 │                                                                            │
 │ Options disponibles :                                                      │
-│   --no-reboot      Ne pas redémarrer automatiquement après la mise à jour │
+│   --no-reboot      Ne pas redémarrer automatiquement après la mise à jour  │
 │   --force-reboot   Forcer un redémarrage même s'il n'est pas détecté       │
 │   --dnf-optimize   Optimise DNF (miroirs rapides, + téléchargements, etc.) │
 │   --help, -h       Affiche ce message d'aide et quitte                     │
