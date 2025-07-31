@@ -1,5 +1,5 @@
 #!/bin/bash
-# Version: 2.43.0 / 2025.07.31
+# Version: 2.44.0 / 2025.07.31
 
 # 🔧 Variables modifiables
 AUTO_REBOOT=true       # Redémarrage automatique si nécessaire
@@ -15,7 +15,7 @@ show_help() {
 │ Dépôt : https://gitlab.com/demoniak/update-linux                           │
 │                                                                            │
 │ Options disponibles :                                                      │
-│   --no-reboot      Ne pas redémarrer automatiquement après la mise à jour  │
+│   --no-reboot      Ne pas redémarrer automatiquement après la mise à jour │
 │   --force-reboot   Forcer un redémarrage même s'il n'est pas détecté       │
 │   --dnf-optimize   Optimise DNF (miroirs rapides, + téléchargements, etc.) │
 │   --help, -h       Affiche ce message d'aide et quitte                     │
@@ -146,7 +146,6 @@ optimize_dnf() {
 
     $SUDO cp "$DNF_CONF" "$DNF_CONF.bak.$(date +%F_%T)" 2>/dev/null || true
 
-    # Si le fichier n'existe pas, on le crée avec [main]
     if ! grep -q "^\[main\]" "$DNF_CONF" 2>/dev/null; then
         echo "[main]" | $SUDO tee -a "$DNF_CONF" > /dev/null
     fi
@@ -163,6 +162,38 @@ optimize_dnf() {
     echo "✅ Fichier $DNF_CONF optimisé (sauvegarde réalisée si existant)."
 }
 
+# Vérifie si optimisation DNF déjà présente
+check_dnf_optimization_needed() {
+    DNF_CONF="/etc/dnf/dnf.conf"
+
+    REQUIRED_OPTIONS=(
+        "fastestmirror=True"
+        "max_parallel_downloads=10"
+        "defaultyes=True"
+        "keepcache=True"
+        "install_weak_deps=False"
+        "clean_requirements_on_remove=True"
+    )
+
+    MISSING_OPTIONS=()
+    for opt in "${REQUIRED_OPTIONS[@]}"; do
+        key=$(echo "$opt" | cut -d= -f1)
+        if ! grep -qE "^\s*$key\s*=" "$DNF_CONF" 2>/dev/null; then
+            MISSING_OPTIONS+=("$opt")
+        fi
+    done
+
+    if [ ${#MISSING_OPTIONS[@]} -gt 0 ]; then
+        echo "🧐 Certaines optimisations DNF sont absentes du fichier $DNF_CONF."
+        read -rp "👉 Voulez-vous les appliquer maintenant ? (o/N) : " ANSWER
+        if [[ "$ANSWER" =~ ^[oOyY]$ ]]; then
+            DNF_OPTIMIZE=true
+        else
+            echo "ℹ️  Optimisation DNF ignorée."
+        fi
+    fi
+}
+
 echo "🔍 Détection du système..."
 
 if [ -f /etc/os-release ]; then
@@ -174,7 +205,6 @@ fi
 
 ARCHITECTURE=$(uname -m)
 
-# Affichage plus complet de l'OS
 if [ -n "$PRETTY_NAME" ]; then
     OS_DISPLAY="$PRETTY_NAME"
 else
@@ -182,6 +212,10 @@ else
 fi
 
 echo "📦 Mise à jour pour : $OS_DISPLAY ($ID, $ARCHITECTURE)"
+
+if [[ "$ID" =~ (rhel|centos|fedora|rocky|almalinux) ]]; then
+    check_dnf_optimization_needed
+fi
 
 if $DNF_OPTIMIZE && [[ "$ID" =~ (rhel|centos|fedora|rocky|almalinux) ]]; then
     optimize_dnf
@@ -192,12 +226,11 @@ case "$ID" in
         echo "➡ Mise à jour avec APT"
         export DEBIAN_FRONTEND=noninteractive
         export NEEDRESTART_SUSPEND=1
-        $SUDO /usr/bin/apt update
-        $SUDO /usr/bin/apt -o Dpkg::Options::="--force-confdef" \
-            -o Dpkg::Options::="--force-confold" \
-            full-upgrade -y
-        $SUDO /usr/bin/apt autoremove -y
-        $SUDO /usr/bin/apt autoclean -y
+        $SUDO apt update
+        $SUDO apt -o Dpkg::Options::="--force-confdef" \
+                 -o Dpkg::Options::="--force-confold" full-upgrade -y
+        $SUDO apt autoremove -y
+        $SUDO apt autoclean -y
         ;;
     rhel|centos|fedora|rocky|almalinux)
         echo "➡ Mise à jour avec DNF"
@@ -213,9 +246,7 @@ esac
 
 echo "✅ Mise à jour terminée."
 
-# Vérification du besoin de redémarrage
 echo "🔄 Vérification si un redémarrage est nécessaire..."
-
 REBOOT_NEEDED=false
 
 if [ -f /var/run/reboot-required ]; then
@@ -224,9 +255,7 @@ fi
 
 if [[ "$ID" =~ (rhel|centos|fedora|rocky|almalinux) ]]; then
     if command -v needs-restarting >/dev/null 2>&1; then
-        if needs-restarting -r >/dev/null 2>&1; then
-            :
-        else
+        if ! needs-restarting -r >/dev/null 2>&1; then
             REBOOT_NEEDED=true
         fi
     fi
@@ -248,7 +277,6 @@ if $FORCE_REBOOT || $REBOOT_NEEDED; then
 
         BAR=""
         TOTAL=10
-
         for i in $(seq 1 $TOTAL); do
             BAR="${BAR}#"
             PERCENT=$((i * 100 / TOTAL))
