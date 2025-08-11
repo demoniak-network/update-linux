@@ -1,5 +1,5 @@
 #!/bin/bash
-# Version: 2.44.1 / 2025.08.11
+# Version: 2.44.2 / 2025.08.11
 
 # 🔧 Variables modifiables
 AUTO_REBOOT=true       # Redémarrage automatique si nécessaire
@@ -247,21 +247,12 @@ esac
 echo "✅ Mise à jour terminée."
 
 echo "🔄 Vérification si un redémarrage est nécessaire..."
-# --- LXC-safe kernel detection ---
-reboot_needed=false
-if [ -f /proc/1/environ ] && grep -qa container=lxc /proc/1/environ; then
-    echo "ℹ️  Détection : conteneur LXC — pas de noyau local, le kernel est celui de l’hôte. Pas de redémarrage requis."
-else
-    current_kernel="$(uname -r)"
-    latest_kernel="$(ls /boot/vmlinuz-* 2>/dev/null | sort -V | tail -n 1 | sed 's|.*/vmlinuz-||')"
-    if [ -n "$latest_kernel" ] && [ "$current_kernel" != "$latest_kernel" ]; then
-        echo "⚠️  Un nouveau noyau est installé ($latest_kernel), mais le noyau actif est $current_kernel."
-        reboot_needed=true
-    fi
-fi
-# --- end LXC-safe kernel detection ---
-
 REBOOT_NEEDED=false
+IS_LXC=false
+# Détection robuste LXC (sans dépendre de systemd-detect-virt)
+if grep -qa container=lxc /proc/1/environ 2>/dev/null || grep -qaE '(^|/)lxc(/|$)' /proc/1/cgroup 2>/dev/null; then
+    IS_LXC=true
+fi
 
 if [ -f /var/run/reboot-required ]; then
     REBOOT_NEEDED=true
@@ -275,12 +266,17 @@ if [[ "$ID" =~ (rhel|centos|fedora|rocky|almalinux) ]]; then
     fi
 fi
 
-CURRENT_KERNEL=$(uname -r)
-LATEST_KERNEL=$(ls -v /boot/vmlinuz-* | grep -v rescue | sed 's|/boot/vmlinuz-||' | tail -n1)
-
-if [ "$CURRENT_KERNEL" != "$LATEST_KERNEL" ]; then
-    echo "⚠️  Un nouveau noyau est installé ($LATEST_KERNEL), mais le noyau actif est $CURRENT_KERNEL."
-    REBOOT_NEEDED=true
+if $IS_LXC; then
+    echo "ℹ️  Détection : conteneur LXC — pas de noyau local, le kernel est celui de l’hôte. Pas de redémarrage requis."
+else
+    CURRENT_KERNEL="$(uname -r)"
+    if compgen -G "/boot/vmlinuz-*" > /dev/null; then
+        LATEST_KERNEL="$(ls -v /boot/vmlinuz-* | grep -v rescue | sed 's|.*/vmlinuz-||' | tail -n1)"
+        if [ "$CURRENT_KERNEL" != "$LATEST_KERNEL" ]; then
+            echo "⚠️  Un nouveau noyau est installé ($LATEST_KERNEL), mais le noyau actif est $CURRENT_KERNEL."
+            REBOOT_NEEDED=true
+        fi
+    fi
 fi
 
 if $FORCE_REBOOT || $REBOOT_NEEDED; then
