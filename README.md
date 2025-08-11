@@ -62,3 +62,7 @@ Exécute cette commande sur n’importe quelle machine :
 ```bash
 curl -fsSL https://gitlab.com/demoniak/update-linux/-/raw/main/update -o /tmp/update
 sudo install -Dm755 /tmp/update /usr/local/bin/update
+
+
+## Nouveauté (2025-08-11)
+- Compatibilité conteneurs LXC : correction de la détection de noyau et ignorance du reboot côté conteneur.

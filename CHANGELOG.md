@@ -1,3 +1,7 @@
+## [2.44.2] - 2025-08-11
+### Fixed
+- LXC: mise à jour du bloc de détection noyau. Le script ne lit plus `/boot` dans les conteneurs et ne signale plus de faux positifs.
+
 # 📝 Changelog – update-linux
 
 Toutes les modifications notables du script sont listées ici.
