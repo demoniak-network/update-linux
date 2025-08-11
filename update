@@ -1,5 +1,5 @@
 #!/bin/bash
-# Version: 2.44.0 / 2025.07.31
+# Version: 2.44.1 / 2025.08.11
 
 # 🔧 Variables modifiables
 AUTO_REBOOT=true       # Redémarrage automatique si nécessaire
@@ -247,6 +247,20 @@ esac
 echo "✅ Mise à jour terminée."
 
 echo "🔄 Vérification si un redémarrage est nécessaire..."
+# --- LXC-safe kernel detection ---
+reboot_needed=false
+if [ -f /proc/1/environ ] && grep -qa container=lxc /proc/1/environ; then
+    echo "ℹ️  Détection : conteneur LXC — pas de noyau local, le kernel est celui de l’hôte. Pas de redémarrage requis."
+else
+    current_kernel="$(uname -r)"
+    latest_kernel="$(ls /boot/vmlinuz-* 2>/dev/null | sort -V | tail -n 1 | sed 's|.*/vmlinuz-||')"
+    if [ -n "$latest_kernel" ] && [ "$current_kernel" != "$latest_kernel" ]; then
+        echo "⚠️  Un nouveau noyau est installé ($latest_kernel), mais le noyau actif est $current_kernel."
+        reboot_needed=true
+    fi
+fi
+# --- end LXC-safe kernel detection ---
+
 REBOOT_NEEDED=false
 
 if [ -f /var/run/reboot-required ]; then
