@@ -1,5 +1,5 @@
 #!/bin/bash
-# Version: 2.44.2
+# Version: 2.44.3
 
 # 🔧 Variables modifiables
 AUTO_REBOOT=true       # Redémarrage automatique si nécessaire
@@ -227,8 +227,7 @@ case "$ID" in
         export DEBIAN_FRONTEND=noninteractive
         export NEEDRESTART_SUSPEND=1
         $SUDO apt update
-        $SUDO apt -o Dpkg::Options::="--force-confdef" \
-                 -o Dpkg::Options::="--force-confold" full-upgrade -y
+        $SUDO apt full-upgrade -y
         $SUDO apt autoremove -y
         $SUDO apt autoclean -y
         ;;
