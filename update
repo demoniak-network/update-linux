@@ -1,5 +1,5 @@
 #!/bin/bash
-# Version: 2.44.3
+# Version: 2.44.4
 
 # 🔧 Variables modifiables
 AUTO_REBOOT=true       # Redémarrage automatique si nécessaire
@@ -229,7 +229,7 @@ case "$ID" in
         $SUDO apt update
         $SUDO apt full-upgrade -y
         $SUDO apt autoremove -y
-        $SUDO apt autoclean -y
+        $SUDO apt clean -y
         ;;
     rhel|centos|fedora|rocky|almalinux)
         echo "➡ Mise à jour avec DNF"
