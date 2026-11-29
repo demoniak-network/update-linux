@@ -13,6 +13,7 @@
 - Mises à jour APT sans question (les fichiers de config locaux sont conservés)
 - Utilisable en non interactif (cron, Ansible, ssh sans terminal) : aucune question n’est posée
 - Détection si un redémarrage est requis (y compris noyau installé ≠ noyau actif)
+- Résumé final : paquets mis à jour (version avant → après), installés et supprimés
 - Redémarrage automatique (avec barre de progression)
 - **Cluster Proxmox VE : pas de redémarrage tant que le cluster n’est pas sain**
 - Options pour forcer ou ignorer le redémarrage
@@ -41,6 +42,52 @@ La famille est détectée avec `ID` puis `ID_LIKE` de `/etc/os-release` : les d�
 | Alpine, Gentoo, NixOS, openSUSE MicroOS…                 | —            | ❌      |
 
 Dans un conteneur (LXC, Docker, Podman, WSL), la vérification du noyau est ignorée : c’est celui de l’hôte.
+
+---
+
+## 📋 Résumé final
+
+À la fin, avant le redémarrage éventuel, le script affiche ce qui a changé, version par version :
+
+```
+┌────────────────────────────────────────────────────────────────────────────┐
+│ 📋 Résumé de la mise à jour                                                │
+└────────────────────────────────────────────────────────────────────────────┘
+🖥️  pve1 — Debian GNU/Linux 12 (bookworm) — APT — durée : 3 min 42 s
+
+⬆️  Mis à jour (3)
+   Paquet              Avant                 Après
+   ──────────────────  ────────────────────  ────────────────────
+   curl                7.88.1-10+deb12u7     7.88.1-10+deb12u8
+   openssl             3.0.14-1~deb12u2      3.0.15-1~deb12u1
+   pve-manager         8.2.7                 8.2.8
+
+➕ Installés (1)
+   proxmox-kernel-6.8.12-5-pve-signed  6.8.12-5
+
+➖ Supprimés (1)
+   proxmox-kernel-6.8.12-2-pve-signed  6.8.12-2
+
+📦 Flatpak (1)
+   Application          Avant    Après
+   ───────────────────  ───────  ───────
+   org.mozilla.firefox  132.0.2  133.0
+
+📦 Snap : rien à mettre à jour
+
+🐧 Noyau : actif 6.8.12-4-pve → installé 6.8.12-5-pve
+🔁 Redémarrage : nécessaire (nouveau noyau)
+```
+
+Si rien n’a changé, le résumé tient en une ligne :
+
+```
+📋 Résumé : le système était déjà à jour, aucun paquet modifié (APT, 12 s).
+```
+
+- Le script compare la liste des paquets installés avant et après la mise à jour (`dpkg-query`, `rpm -qa`, `pacman -Q`, `flatpak list`, `snap list`). Ça fonctionne de la même façon sur toutes les distributions et inclut les dépendances installées et les paquets retirés par `autoremove`.
+- Chaque section affiche au plus `SUMMARY_MAX_LINES` lignes (20 par défaut), puis « ... et N autre(s) ».
+- Les sections vides ne sont pas affichées.
 
 ---
 
@@ -104,6 +151,7 @@ Les variables suivantes peuvent être modifiées en haut du script :
 | `PVE_HEALTH_TIMEOUT`  | `1800`            | Cluster Proxmox : attente maximale (s) d’un cluster sain         |
 | `PVE_HEALTH_INTERVAL` | `30`              | Cluster Proxmox : intervalle (s) entre deux vérifications        |
 | `PVE_REBOOT_MAX_DELAY`| `900`             | Cluster Proxmox : délai aléatoire max (s) avant redémarrage auto (`0` = aucun) |
+| `SUMMARY_MAX_LINES`   | `20`              | Résumé final : nombre maximal de lignes par section              |
 
 ---
 
@@ -137,6 +185,7 @@ Exemple en tâche planifiée (sans question, sans redémarrage automatique) :
 
 ## Nouveautés
 
+- **2.46.0** : résumé final de ce qui a été mis à jour (paquets, Flatpak, Snap), avec les versions avant et après.
 - **2.45.1** : délai aléatoire (15 minutes max) avant le redémarrage automatique d’un nœud de cluster Proxmox.
 - **2.45.0** : openSUSE (Zypper) et Arch (Pacman), Flatpak et Snap, protection des clusters Proxmox avant redémarrage, verrou d’exécution, option `--no-self-update`, prise en charge des dérivées (via `ID_LIKE`) et de `yum`, meilleure détection des conteneurs, corrections pour les exécutions non interactives et l’auto-mise à jour. Voir le [CHANGELOG](CHANGELOG.md).
 - **2025-08-11** : compatibilité conteneurs LXC : correction de la détection de noyau et ignorance du reboot côté conteneur.

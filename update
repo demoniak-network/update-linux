@@ -1,5 +1,5 @@
 #!/bin/bash
-# Version: 2.45.1
+# Version: 2.46.0
 
 # 🔧 Variables modifiables
 AUTO_REBOOT=true          # Redémarrage automatique si nécessaire
@@ -10,6 +10,7 @@ UPDATE_APPS=true          # Mettre aussi à jour les Flatpak et les Snap s'ils s
 PVE_HEALTH_TIMEOUT=1800   # Cluster Proxmox : attente maximale (s) d'un cluster sain avant redémarrage
 PVE_HEALTH_INTERVAL=30    # Cluster Proxmox : intervalle (s) entre deux vérifications
 PVE_REBOOT_MAX_DELAY=900  # Cluster Proxmox : délai aléatoire maximal (s) avant redémarrage automatique (0 = aucun)
+SUMMARY_MAX_LINES=20      # Résumé final : nombre maximal de lignes par section
 
 # Fonction d'affichage de l'aide
 show_help() {
@@ -277,7 +278,7 @@ zypper_upgrade() {
         0|100|101)
             ;;
         102)
-            REBOOT_NEEDED=true
+            add_reboot_reason "signalé par zypper"
             ;;
         *)
             echo "❌ zypper a échoué (code $rc)."
@@ -367,6 +368,197 @@ do_reboot() {
     $SUDO reboot
 }
 
+###############################################################################
+# 📋 Résumé : photo des paquets installés avant et après la mise à jour
+
+# Paquets du système : lignes "nom<TAB>version", triées
+snapshot_packages() {
+    case "$PKG_MGR" in
+        apt)
+            # Paquets installés (état "ii") ; suffixe d'architecture retiré s'il est natif ou "all"
+            dpkg-query -W -f='${db:Status-Abbrev}\t${Package}:${Architecture}\t${Version}\n' 2>/dev/null |
+                awk -F'\t' -v native="$(dpkg --print-architecture 2>/dev/null)" '
+                    $1 ~ /^ii/ { name = $2; sub(":(" native "|all)$", "", name); print name "\t" $3 }'
+            ;;
+        dnf|yum|zypper)
+            rpm -qa --qf '%{NAME}\t%{ARCH}\t%|EPOCH?{%{EPOCH}:}:{}|%{VERSION}-%{RELEASE}\n' 2>/dev/null |
+                awk -F'\t' -v native="$(uname -m)" '{
+                    name = $1
+                    if ($2 != native && $2 != "noarch" && $2 != "(none)") name = name "." $2
+                    print name "\t" $3 }'
+            ;;
+        pacman)
+            pacman -Q 2>/dev/null | awk '{ print $1 "\t" $2 }'
+            ;;
+    esac | sort -u
+}
+
+# Applications Flatpak et Snap : lignes "flatpak:nom<TAB>version" et "snap:nom<TAB>version"
+snapshot_apps() {
+    {
+        if command -v flatpak >/dev/null 2>&1; then
+            flatpak list --app --columns=application,branch,version,active 2>/dev/null |
+                awk -F'\t' '{
+                    if (NF == 1) split($0, f, /[ ]+/); else split($0, f, "\t")
+                    name = "flatpak:" f[1]
+                    if (f[2] != "" && f[2] != "stable") name = name "//" f[2]
+                    if (f[3] != "") v = f[3]; else v = substr(f[4], 1, 10)
+                    print name "\t" v }'
+        fi
+        if command -v snap >/dev/null 2>&1; then
+            snap list 2>/dev/null | awk 'NR > 1 { print "snap:" $1 "\t" $2 " (r" $3 ")" }'
+        fi
+    } | sort -u
+}
+
+# Compare deux photos. Sortie : "U|A|R<TAB>nom<TAB>avant<TAB>après"
+# (U = mis à jour, A = installé, R = supprimé), triée par nom.
+# Un même nom peut avoir plusieurs versions (noyaux RPM) : elles sont regroupées.
+diff_snapshots() {
+    awk -F'\t' '
+        FILENAME == ARGV[1] { old[$1 "\t" $2] = 1; next }
+        { new[$1 "\t" $2] = 1 }
+        END {
+            for (p in old) if (!(p in new)) {
+                split(p, a, "\t")
+                if (a[1] in rem) rem[a[1]] = rem[a[1]] ", " a[2]; else rem[a[1]] = a[2]
+            }
+            for (p in new) if (!(p in old)) {
+                split(p, a, "\t")
+                if (a[1] in add) add[a[1]] = add[a[1]] ", " a[2]; else add[a[1]] = a[2]
+            }
+            for (k in add) {
+                if (k in rem) print "U\t" k "\t" rem[k] "\t" add[k]
+                else print "A\t" k "\t\t" add[k]
+            }
+            for (k in rem) if (!(k in add)) print "R\t" k "\t" rem[k] "\t"
+        }' "$1" "$2" | sort -t "$(printf '\t')" -k2,2
+}
+
+# Affiche une section du résumé.
+# $1 : fichier de diff_snapshots, $2 : types affichés (U, A, R ou UAR),
+# $3 : titre, $4 : en-tête de la première colonne
+print_changes() {
+    local lines count
+    lines=$(awk -F'\t' -v kinds="$2" 'index(kinds, $1) > 0' "$1")
+    [ -n "$lines" ] || return 0
+    count=$(printf '%s\n' "$lines" | wc -l | tr -d ' ')
+    echo
+    echo "$3 ($count)"
+    printf '%s\n' "$lines" | awk -F'\t' -v kinds="$2" -v head="$4" -v max="$SUMMARY_MAX_LINES" '
+        function cut(s, w) { return length(s) > w ? substr(s, 1, w - 3) "..." : s }
+        function rule(w,   s, i) { s = ""; for (i = 0; i < w; i++) s = s "─"; return s }
+        {
+            n++
+            name[n] = $2
+            old[n] = ($3 == "" ? "-" : $3)
+            new[n] = ($4 == "" ? "-" : $4)
+            if (length(name[n]) > wn) wn = length(name[n])
+            if (length(old[n]) > wo) wo = length(old[n])
+            if (length(new[n]) > wv) wv = length(new[n])
+        }
+        END {
+            if (wn < length(head)) wn = length(head)
+            if (wn > 45) wn = 45
+            if (wo < 5) wo = 5
+            if (wo > 30) wo = 30
+            if (wv < 5) wv = 5
+            if (wv > 30) wv = 30
+            if (kinds == "A" || kinds == "R") {
+                fmt = "   %-" wn "s  %s\n"
+                for (i = 1; i <= n && i <= max; i++)
+                    if (kinds == "A") printf fmt, cut(name[i], wn), cut(new[i], wv)
+                    else printf fmt, cut(name[i], wn), cut(old[i], wo)
+            } else {
+                fmt = "   %-" wn "s  %-" wo "s  %s\n"
+                printf fmt, head, "Avant", "Après"
+                printf "   %s  %s  %s\n", rule(wn), rule(wo), rule(wv)
+                for (i = 1; i <= n && i <= max; i++)
+                    printf fmt, cut(name[i], wn), cut(old[i], wo), cut(new[i], wv)
+            }
+            if (n > max) printf "   ... et %d autre(s)\n", n - max
+        }'
+}
+
+format_duration() {
+    if [ "$1" -ge 60 ]; then
+        echo "$(($1 / 60)) min $(($1 % 60)) s"
+    else
+        echo "$1 s"
+    fi
+}
+
+# Ajoute une raison de redémarrage (sans doublon)
+add_reboot_reason() {
+    REBOOT_NEEDED=true
+    case ", $REBOOT_REASONS, " in
+        *", $1, "*) ;;
+        *) REBOOT_REASONS="${REBOOT_REASONS:+$REBOOT_REASONS, }$1" ;;
+    esac
+}
+
+show_summary() {
+    local d="$SNAP_DIR" duration tool label
+
+    diff_snapshots "$d/pkg.before" "$d/pkg.after" > "$d/pkg.diff"
+    diff_snapshots "$d/app.before" "$d/app.after" > "$d/app.diff"
+    for tool in flatpak snap; do
+        awk -F'\t' -v p="$tool:" 'BEGIN { OFS = "\t" } index($2, p) == 1 { $2 = substr($2, length(p) + 1); print }' \
+            "$d/app.diff" > "$d/$tool.diff"
+    done
+    duration=$(format_duration "$SECONDS")
+
+    # Rien n'a changé et pas de redémarrage : une seule ligne
+    if [ ! -s "$d/pkg.diff" ] && [ ! -s "$d/app.diff" ] && ! $REBOOT_NEEDED && ! $FORCE_REBOOT; then
+        echo
+        echo "📋 Résumé : le système était déjà à jour, aucun paquet modifié ($PKG_LABEL, $duration)."
+        return 0
+    fi
+
+    echo
+    echo "┌────────────────────────────────────────────────────────────────────────────┐"
+    echo "│ 📋 Résumé de la mise à jour                                                │"
+    echo "└────────────────────────────────────────────────────────────────────────────┘"
+    echo "🖥️  $(uname -n) — $OS_DISPLAY — $PKG_LABEL — durée : $duration"
+
+    if [ -s "$d/pkg.diff" ]; then
+        print_changes "$d/pkg.diff" U "⬆️  Mis à jour" "Paquet"
+        print_changes "$d/pkg.diff" A "➕ Installés" "Paquet"
+        print_changes "$d/pkg.diff" R "➖ Supprimés" "Paquet"
+    else
+        echo
+        echo "✅ Paquets du système : aucun changement"
+    fi
+
+    if $UPDATE_APPS; then
+        # Les lignes "rien à mettre à jour" consécutives sont regroupées
+        local last_plain=false
+        for tool in flatpak snap; do
+            command -v "$tool" >/dev/null 2>&1 || continue
+            if [ "$tool" = flatpak ]; then label="Flatpak"; else label="Snap"; fi
+            if [ -s "$d/$tool.diff" ]; then
+                print_changes "$d/$tool.diff" UAR "📦 $label" "Application"
+                last_plain=false
+            else
+                $last_plain || echo
+                echo "📦 $label : rien à mettre à jour"
+                last_plain=true
+            fi
+        done
+    fi
+
+    echo
+    echo "🐧 Noyau : $KERNEL_INFO"
+    if $REBOOT_NEEDED; then
+        echo "🔁 Redémarrage : nécessaire ($REBOOT_REASONS)"
+    elif $FORCE_REBOOT; then
+        echo "🔁 Redémarrage : forcé (--force-reboot)"
+    else
+        echo "✅ Redémarrage : pas nécessaire"
+    fi
+}
+###############################################################################
+
 echo "🔍 Détection du système..."
 
 if [ -f /etc/os-release ]; then
@@ -449,6 +641,25 @@ if [ "$PKG_MGR" = dnf ]; then
 fi
 
 REBOOT_NEEDED=false
+REBOOT_REASONS=""
+
+case "$PKG_MGR" in
+    apt) PKG_LABEL=APT ;;
+    dnf) PKG_LABEL=DNF ;;
+    yum) PKG_LABEL=YUM ;;
+    zypper) PKG_LABEL=Zypper ;;
+    pacman) PKG_LABEL=Pacman ;;
+esac
+
+# Photo des paquets et applications avant la mise à jour (pour le résumé)
+SNAP_DIR=$(mktemp -d)
+trap 'rm -rf "$SNAP_DIR"' EXIT
+snapshot_packages > "$SNAP_DIR/pkg.before" || true
+if $UPDATE_APPS; then
+    snapshot_apps > "$SNAP_DIR/app.before" || true
+else
+    : > "$SNAP_DIR/app.before"
+fi
 
 case "$PKG_MGR" in
     apt)
@@ -508,12 +719,20 @@ if $UPDATE_APPS; then
     update_apps
 fi
 
+# Photo après la mise à jour
+snapshot_packages > "$SNAP_DIR/pkg.after" || true
+if $UPDATE_APPS; then
+    snapshot_apps > "$SNAP_DIR/app.after" || true
+else
+    : > "$SNAP_DIR/app.after"
+fi
+
 echo "✅ Mise à jour terminée."
 
 echo "🔄 Vérification si un redémarrage est nécessaire..."
 
 if [ -f /var/run/reboot-required ]; then
-    REBOOT_NEEDED=true
+    add_reboot_reason "demandé par le système"
 fi
 
 if [ "$OS_FAMILY" = rhel ]; then
@@ -526,7 +745,7 @@ if [ "$OS_FAMILY" = rhel ]; then
         dnf needs-restarting -r >/dev/null 2>&1 || NR_STATUS=$?
     fi
     if [ "$NR_STATUS" -eq 1 ]; then
-        REBOOT_NEEDED=true
+        add_reboot_reason "signalé par needs-restarting"
     fi
 fi
 
@@ -535,7 +754,7 @@ if [ "$PKG_MGR" = zypper ]; then
     NR_STATUS=0
     $SUDO zypper needs-rebooting >/dev/null 2>&1 || NR_STATUS=$?
     if [ "$NR_STATUS" -eq 102 ]; then
-        REBOOT_NEEDED=true
+        add_reboot_reason "signalé par zypper"
     fi
 fi
 
@@ -559,27 +778,32 @@ if [ -z "$CONTAINER" ]; then
 fi
 
 CURRENT_KERNEL=$(uname -r)
+KERNEL_INFO="$CURRENT_KERNEL"
 if [ -n "$CONTAINER" ]; then
     echo "ℹ️  Détection : conteneur ($CONTAINER) — pas de noyau local, le kernel est celui de l’hôte. Pas de vérification du noyau."
+    KERNEL_INFO="celui de l'hôte (conteneur $CONTAINER)"
 elif [ "$OS_FAMILY" = arch ]; then
     # Arch : /boot/vmlinuz-linux ne contient pas la version. Après une mise à jour du
     # noyau, les modules du noyau actif sont supprimés : leur absence impose un redémarrage.
     if [ ! -d "/usr/lib/modules/$CURRENT_KERNEL" ]; then
         echo "⚠️  Les modules du noyau actif ($CURRENT_KERNEL) ont été remplacés : nouveau noyau installé."
-        REBOOT_NEEDED=true
+        KERNEL_INFO="actif $CURRENT_KERNEL → nouveau noyau installé"
+        add_reboot_reason "nouveau noyau"
     fi
 else
     LATEST_KERNEL=$(ls -v /boot/vmlinuz-* 2>/dev/null | grep -v rescue | sed 's|/boot/vmlinuz-||' | tail -n1)
     if [ -n "$LATEST_KERNEL" ] && [ "$CURRENT_KERNEL" != "$LATEST_KERNEL" ]; then
         echo "⚠️  Un nouveau noyau est installé ($LATEST_KERNEL), mais le noyau actif est $CURRENT_KERNEL."
-        REBOOT_NEEDED=true
+        KERNEL_INFO="actif $CURRENT_KERNEL → installé $LATEST_KERNEL"
+        add_reboot_reason "nouveau noyau"
     fi
 fi
 
+show_summary
+echo
+
 
 if $FORCE_REBOOT || $REBOOT_NEEDED; then
-    echo "⚠️  Un redémarrage est nécessaire."
-
     if $AUTO_REBOOT; then
         # Cluster Proxmox : délai aléatoire pour que les nœuds mis à jour en même temps
         # (cron identique) ne redémarrent pas ensemble, puis attente d'un cluster sain
@@ -617,10 +841,5 @@ if $FORCE_REBOOT || $REBOOT_NEEDED; then
         fi
     else
         echo "ℹ️  Redémarrage non effectué (--no-reboot). Pensez à lancer : sudo reboot"
-    fi
-else
-    echo "✅ Aucun redémarrage nécessaire."
-    if ! $AUTO_REBOOT; then
-        echo "ℹ️  Redémarrage ignoré à la demande de l'utilisateur (--no-reboot)."
     fi
 fi

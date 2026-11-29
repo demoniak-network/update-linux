@@ -4,6 +4,14 @@ Toutes les modifications notables du script sont listées ici.
 
 ---
 
+## [2.46.0] – 2026-11-29
+### ✨ Ajout
+- Résumé final avant le redémarrage : paquets mis à jour (version avant → après), installés et supprimés, Flatpak et Snap, noyau et raison du redémarrage. Calculé en comparant la liste des paquets installés avant et après (`dpkg-query`, `rpm -qa`, `pacman -Q`, `flatpak list`, `snap list`).
+- Une seule ligne de résumé quand rien n’a changé.
+- Variable `SUMMARY_MAX_LINES` (20 par défaut) : nombre maximal de lignes par section.
+
+---
+
 ## [2.45.1] – 2026-11-29
 ### ✨ Ajout
 - Cluster Proxmox VE : délai aléatoire entre 0 et `PVE_REBOOT_MAX_DELAY` secondes (900 par défaut, `0` pour désactiver) avant le redémarrage automatique, puis vérification de l’état du cluster. Les nœuds planifiés à la même heure ne redémarrent plus ensemble. Pas de délai quand on répond « o » à la question de redémarrage.
