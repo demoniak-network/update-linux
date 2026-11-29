@@ -44,6 +44,23 @@ Dans un conteneur (LXC, Docker, Podman, WSL), la vérification du noyau est igno
 
 ---
 
+## 📦 Flatpak et Snap
+
+Après la mise à jour des paquets du système, le script met aussi à jour les applications Flatpak et Snap, seulement si `flatpak` ou `snap` est installé sur la machine :
+
+| Outil   | Commandes lancées                                                                 |
+|---------|-----------------------------------------------------------------------------------|
+| Flatpak | `flatpak update --system -y --noninteractive` (applications installées pour tout le système) |
+|         | `flatpak uninstall --system --unused -y --noninteractive` (runtimes devenus inutiles) |
+|         | `flatpak update --user -y --noninteractive` (applications de l’utilisateur, si le script n’est pas lancé en root) |
+| Snap    | `snap refresh`                                                                     |
+
+- Un échec (par exemple `snapd` qui ne tourne pas dans un conteneur) affiche un avertissement ⚠️ mais **n’arrête pas** le script : le redémarrage éventuel se fait quand même.
+- Lancé directement en root (cron de root par exemple), le script ne met à jour que les Flatpak système : les Flatpak installés par un utilisateur avec `--user` ne sont pas touchés.
+- Pour désactiver cette étape : option `--no-apps`, ou `UPDATE_APPS=false` en haut du script.
+
+---
+
 ## 🖧 Cluster Proxmox VE
 
 Sur un nœud membre d’un cluster (présence de `/etc/pve/corosync.conf`), avant un redémarrage automatique, le script attend d’abord un délai aléatoire entre 0 et `PVE_REBOOT_MAX_DELAY` secondes (15 minutes par défaut). Ainsi, des nœuds planifiés à la même heure ne redémarrent pas ensemble. Ce délai ne s’applique pas quand tu réponds « o » à la question de redémarrage.
