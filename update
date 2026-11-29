@@ -1,5 +1,5 @@
 #!/bin/bash
-# Version: 2.46.0
+# Version: 2.47.0
 
 # 🔧 Variables modifiables
 AUTO_REBOOT=true          # Redémarrage automatique si nécessaire
@@ -11,6 +11,8 @@ PVE_HEALTH_TIMEOUT=1800   # Cluster Proxmox : attente maximale (s) d'un cluster 
 PVE_HEALTH_INTERVAL=30    # Cluster Proxmox : intervalle (s) entre deux vérifications
 PVE_REBOOT_MAX_DELAY=900  # Cluster Proxmox : délai aléatoire maximal (s) avant redémarrage automatique (0 = aucun)
 SUMMARY_MAX_LINES=20      # Résumé final : nombre maximal de lignes par section
+LOG_FILE="/var/log/update-linux.log"  # Fichier de log du résumé ("" = pas de log)
+LOG_MAX_SIZE=1048576      # Taille (octets) au-delà de laquelle le log est archivé en .1
 
 # Fonction d'affichage de l'aide
 show_help() {
@@ -26,6 +28,7 @@ show_help() {
 │   --dnf-optimize   Optimise DNF (miroirs rapides, + téléchargements, etc.) │
 │   --no-apps        Ne pas mettre à jour les Flatpak et les Snap            │
 │   --no-self-update Pas d'auto-mise à jour du script depuis GitLab          │
+│   --no-log         Ne pas écrire le résumé dans le fichier de log          │
 │   --help, -h       Affiche ce message d'aide et quitte                     │
 │                                                                            │
 │ Variables modifiables (en haut du script) :                                │
@@ -181,6 +184,9 @@ for arg in "${ARGS[@]}"; do
             UPDATE_APPS=false
             ;;
         --no-self-update)
+            ;;
+        --no-log)
+            LOG_FILE=""
             ;;
         --help|-h)
             show_help
@@ -359,12 +365,64 @@ wait_pve_cluster_healthy() {
     echo "✅ Cluster Proxmox sain (quorum et tous les nœuds présents)."
 }
 
+###############################################################################
+# 📝 Fichier de log : un bloc par exécution (en-tête, résumé, issue)
+LOG_STARTED=false
+LOG_FAILED=false
+LOG_FINISHED=false
+
+# Ajoute du texte au log. Le premier appel archive le log s'il est trop gros
+# et écrit l'en-tête de l'exécution. Un échec d'écriture ne bloque jamais le script.
+log_write() {
+    [ -n "$LOG_FILE" ] || return 0
+    $LOG_FAILED && return 0
+    local text="$1" size
+
+    if ! $LOG_STARTED; then
+        LOG_STARTED=true
+        $SUDO mkdir -p "$(dirname "$LOG_FILE")" 2>/dev/null || true
+        size=$(stat -c %s "$LOG_FILE" 2>/dev/null || echo 0)
+        if [ "$size" -gt "$LOG_MAX_SIZE" ]; then
+            $SUDO mv -f "$LOG_FILE" "$LOG_FILE.1" 2>/dev/null || true
+        fi
+        text="$(printf '\n══════ %s — %s — update %s ══════' "$(date '+%F %T')" "$(uname -n)" "$LOCAL_VERSION")
+${ARGS[*]:+Options : ${ARGS[*]}
+}$text"
+    fi
+
+    if ! printf '%s\n' "$text" | $SUDO tee -a "$LOG_FILE" >/dev/null 2>&1; then
+        LOG_FAILED=true
+        echo "⚠️  Impossible d'écrire dans le fichier de log $LOG_FILE."
+    fi
+}
+
+# Dernière ligne du bloc de log (issue de l'exécution)
+log_finish() {
+    LOG_FINISHED=true
+    log_write "$1"
+}
+
+# À la sortie : nettoyage, et trace dans le log si le script s'arrête sur une erreur
+on_exit() {
+    local code=$1
+    rm -rf "$SNAP_DIR"
+    $LOG_FINISHED && return 0
+    case "$code" in
+        0) ;;
+        130) log_finish "⛔ Exécution interrompue (Ctrl+C)." ;;
+        143) log_finish "⛔ Exécution arrêtée (signal TERM)." ;;
+        *) log_finish "❌ Échec de la mise à jour (code $code). Voir la sortie du script pour le détail." ;;
+    esac
+}
+
 # Redémarre, sauf si le cluster Proxmox n'est pas sain
 do_reboot() {
     if ! wait_pve_cluster_healthy; then
         echo "🚫 Redémarrage annulé. Relancez-le quand le cluster sera sain : sudo reboot"
+        log_finish "🚫 Redémarrage annulé : cluster Proxmox pas sain."
         exit 3
     fi
+    log_finish "🔁 Redémarrage lancé ($(date '+%T'))."
     $SUDO reboot
 }
 
@@ -653,7 +711,10 @@ esac
 
 # Photo des paquets et applications avant la mise à jour (pour le résumé)
 SNAP_DIR=$(mktemp -d)
-trap 'rm -rf "$SNAP_DIR"' EXIT
+trap 'on_exit $?' EXIT
+# Ctrl+C et arrêt : code de sortie explicite pour que on_exit le note dans le log
+trap 'exit 130' INT
+trap 'exit 143' TERM
 snapshot_packages > "$SNAP_DIR/pkg.before" || true
 if $UPDATE_APPS; then
     snapshot_apps > "$SNAP_DIR/app.before" || true
@@ -799,7 +860,12 @@ else
     fi
 fi
 
-show_summary
+SUMMARY_TEXT=$(show_summary)
+printf '%s\n' "$SUMMARY_TEXT"
+log_write "$SUMMARY_TEXT"
+if [ -n "$LOG_FILE" ] && ! $LOG_FAILED; then
+    echo "📝 Résumé enregistré dans $LOG_FILE"
+fi
 echo
 
 
@@ -814,6 +880,7 @@ if $FORCE_REBOOT || $REBOOT_NEEDED; then
         fi
         if ! wait_pve_cluster_healthy; then
             echo "🚫 Redémarrage annulé. Relancez-le quand le cluster sera sain : sudo reboot"
+            log_finish "🚫 Redémarrage annulé : cluster Proxmox pas sain après ${PVE_HEALTH_TIMEOUT} s."
             exit 3
         fi
 
@@ -838,8 +905,11 @@ if $FORCE_REBOOT || $REBOOT_NEEDED; then
             do_reboot
         else
             echo "ℹ️  Vous pouvez redémarrer plus tard avec la commande : sudo reboot"
+            log_finish "ℹ️  Redémarrage reporté par l'utilisateur."
         fi
     else
         echo "ℹ️  Redémarrage non effectué (--no-reboot). Pensez à lancer : sudo reboot"
+        log_finish "ℹ️  Redémarrage nécessaire mais non effectué (--no-reboot)."
     fi
 fi
+LOG_FINISHED=true

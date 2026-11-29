@@ -4,6 +4,15 @@ Toutes les modifications notables du script sont listées ici.
 
 ---
 
+## [2.47.0] – 2026-11-29
+### ✨ Ajout
+- Fichier de log (`LOG_FILE`, `/var/log/update-linux.log` par défaut) : un bloc par exécution avec date, machine, version du script, options, résumé et issue (redémarrage lancé, annulé, reporté, non effectué, interruption ou échec avec son code).
+- Archivage du log en `.1` au-delà de `LOG_MAX_SIZE` (1 Mio par défaut).
+- Option `--no-log` pour ne pas écrire dans le log.
+- Un problème d’écriture du log affiche un avertissement sans bloquer le script.
+
+---
+
 ## [2.46.0] – 2026-11-29
 ### ✨ Ajout
 - Résumé final avant le redémarrage : paquets mis à jour (version avant → après), installés et supprimés, Flatpak et Snap, noyau et raison du redémarrage. Calculé en comparant la liste des paquets installés avant et après (`dpkg-query`, `rpm -qa`, `pacman -Q`, `flatpak list`, `snap list`).
