@@ -46,7 +46,9 @@ Dans un conteneur (LXC, Docker, Podman, WSL), la vérification du noyau est igno
 
 ## 🖧 Cluster Proxmox VE
 
-Sur un nœud membre d’un cluster (présence de `/etc/pve/corosync.conf`), le script vérifie avant tout redémarrage que le cluster est sain :
+Sur un nœud membre d’un cluster (présence de `/etc/pve/corosync.conf`), avant un redémarrage automatique, le script attend d’abord un délai aléatoire entre 0 et `PVE_REBOOT_MAX_DELAY` secondes (15 minutes par défaut). Ainsi, des nœuds planifiés à la même heure ne redémarrent pas ensemble. Ce délai ne s’applique pas quand tu réponds « o » à la question de redémarrage.
+
+Il vérifie ensuite que le cluster est sain :
 
 - quorum atteint (`pvecm status` → `Quorate: Yes`) ;
 - tous les nœuds présents (`Total votes` = `Expected votes`) ;
@@ -54,7 +56,7 @@ Sur un nœud membre d’un cluster (présence de `/etc/pve/corosync.conf`), le s
 
 Tant que ce n’est pas le cas, il attend et revérifie toutes les `PVE_HEALTH_INTERVAL` secondes (30 par défaut). Au bout de `PVE_HEALTH_TIMEOUT` secondes (30 minutes par défaut), il abandonne **sans redémarrer** et se termine avec le code 3.
 
-⚠️ Si le script est planifié sur plusieurs nœuds, décale les horaires (par exemple 30 minutes d’écart) : deux nœuds qui vérifient au même moment verraient tous les deux un cluster sain et redémarreraient ensemble.
+💡 Le délai aléatoire réduit fortement le risque, sans l’annuler : un nœud qui commence à redémarrer reste compté dans le cluster tant qu’il n’est pas arrêté (arrêt des VM compris). Pour être tranquille, décale aussi les horaires de cron entre les nœuds (par exemple 30 minutes d’écart).
 
 ---
 
@@ -84,6 +86,7 @@ Les variables suivantes peuvent être modifiées en haut du script :
 | `UPDATE_APPS`         | `true`            | Mise à jour des Flatpak et des Snap                              |
 | `PVE_HEALTH_TIMEOUT`  | `1800`            | Cluster Proxmox : attente maximale (s) d’un cluster sain         |
 | `PVE_HEALTH_INTERVAL` | `30`              | Cluster Proxmox : intervalle (s) entre deux vérifications        |
+| `PVE_REBOOT_MAX_DELAY`| `900`             | Cluster Proxmox : délai aléatoire max (s) avant redémarrage auto (`0` = aucun) |
 
 ---
 
@@ -117,5 +120,6 @@ Exemple en tâche planifiée (sans question, sans redémarrage automatique) :
 
 ## Nouveautés
 
+- **2.45.1** : délai aléatoire (15 minutes max) avant le redémarrage automatique d’un nœud de cluster Proxmox.
 - **2.45.0** : openSUSE (Zypper) et Arch (Pacman), Flatpak et Snap, protection des clusters Proxmox avant redémarrage, verrou d’exécution, option `--no-self-update`, prise en charge des dérivées (via `ID_LIKE`) et de `yum`, meilleure détection des conteneurs, corrections pour les exécutions non interactives et l’auto-mise à jour. Voir le [CHANGELOG](CHANGELOG.md).
 - **2025-08-11** : compatibilité conteneurs LXC : correction de la détection de noyau et ignorance du reboot côté conteneur.

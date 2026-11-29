@@ -1,5 +1,5 @@
 #!/bin/bash
-# Version: 2.45.0
+# Version: 2.45.1
 
 # 🔧 Variables modifiables
 AUTO_REBOOT=true          # Redémarrage automatique si nécessaire
@@ -9,6 +9,7 @@ SELF_UPDATE=true          # Auto-mise à jour du script depuis GitLab
 UPDATE_APPS=true          # Mettre aussi à jour les Flatpak et les Snap s'ils sont installés
 PVE_HEALTH_TIMEOUT=1800   # Cluster Proxmox : attente maximale (s) d'un cluster sain avant redémarrage
 PVE_HEALTH_INTERVAL=30    # Cluster Proxmox : intervalle (s) entre deux vérifications
+PVE_REBOOT_MAX_DELAY=900  # Cluster Proxmox : délai aléatoire maximal (s) avant redémarrage automatique (0 = aucun)
 
 # Fonction d'affichage de l'aide
 show_help() {
@@ -580,7 +581,13 @@ if $FORCE_REBOOT || $REBOOT_NEEDED; then
     echo "⚠️  Un redémarrage est nécessaire."
 
     if $AUTO_REBOOT; then
-        # Cluster Proxmox : on attend d'abord que le cluster soit sain
+        # Cluster Proxmox : délai aléatoire pour que les nœuds mis à jour en même temps
+        # (cron identique) ne redémarrent pas ensemble, puis attente d'un cluster sain
+        if is_pve_cluster && [ "$PVE_REBOOT_MAX_DELAY" -gt 0 ]; then
+            PVE_DELAY=$((RANDOM % (PVE_REBOOT_MAX_DELAY + 1)))
+            echo "🎲 Cluster Proxmox : délai aléatoire de ${PVE_DELAY} s avant redémarrage (max ${PVE_REBOOT_MAX_DELAY} s)..."
+            sleep "$PVE_DELAY"
+        fi
         if ! wait_pve_cluster_healthy; then
             echo "🚫 Redémarrage annulé. Relancez-le quand le cluster sera sain : sudo reboot"
             exit 3
