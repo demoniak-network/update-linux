@@ -1,18 +1,23 @@
 # 🔧 update-linux
 
-**Script intelligent de mise à jour pour distributions Linux APT/DNF avec reboot automatique, détection de noyau, et mise à jour auto depuis GitLab.**
+**Script intelligent de mise à jour pour distributions Linux APT/DNF/YUM/Zypper/Pacman avec reboot automatique, détection de noyau, protection des clusters Proxmox et mise à jour auto depuis GitLab.**
 
 ---
 
 ## ✨ Fonctionnalités
 
-- Détection automatique de la distribution (`apt` ou `dnf`)
+- Détection automatique de la distribution et du gestionnaire de paquets (`apt`, `dnf`, `yum`, `zypper`, `pacman`)
 - Mise à jour complète du système
-- Nettoyage (`autoremove`, `autoclean`)
+- Nettoyage (`autoremove`, paquets orphelins, cache)
+- Mise à jour des Flatpak et des Snap s’ils sont installés (désactivable avec `--no-apps`)
+- Mises à jour APT sans question (les fichiers de config locaux sont conservés)
+- Utilisable en non interactif (cron, Ansible, ssh sans terminal) : aucune question n’est posée
 - Détection si un redémarrage est requis (y compris noyau installé ≠ noyau actif)
 - Redémarrage automatique (avec barre de progression)
+- **Cluster Proxmox VE : pas de redémarrage tant que le cluster n’est pas sain**
 - Options pour forcer ou ignorer le redémarrage
-- Mise à jour automatique du script depuis GitLab
+- Mise à jour automatique du script depuis GitLab (désactivable avec `--no-self-update`)
+- Verrou : une seule exécution à la fois (cron + lancement manuel)
 - Affichage d’une aide avec `--help` ou `-h`
 - Compatible avec `sudo` ou exécution root
 - Interface propre avec icônes pour les logs
@@ -21,15 +26,35 @@
 
 ## ✅ Distributions compatibles
 
-| OS / Distro         | Support |
-|---------------------|---------|
-| Ubuntu (20.04+)     | ✅      |
-| Debian (9+)         | ✅      |
-| Linux Mint          | ✅      |
-| Zorin OS            | ✅      |
-| RHEL / CentOS       | ✅      |
-| Rocky / AlmaLinux   | ✅      |
-| Fedora              | ✅      |
+La famille est détectée avec `ID` puis `ID_LIKE` de `/etc/os-release` : les dérivées sont donc prises en charge automatiquement.
+
+| OS / Distro                                              | Gestionnaire | Support |
+|----------------------------------------------------------|--------------|---------|
+| Ubuntu (20.04+), Debian (9+), Linux Mint, Zorin OS       | APT          | ✅      |
+| Dérivées : Pop!_OS, elementary OS, Kali, Raspberry Pi OS, Proxmox VE… | APT | ✅ |
+| Fedora, RHEL / CentOS (8+), CentOS Stream, Rocky, AlmaLinux | DNF       | ✅      |
+| Dérivées : Oracle Linux, Amazon Linux 2023…              | DNF          | ✅      |
+| RHEL / CentOS 7, Amazon Linux 2                          | YUM          | ✅      |
+| openSUSE Leap, SLES (`zypper update`)                    | Zypper       | ✅      |
+| openSUSE Tumbleweed, Slowroll (`zypper dup`)             | Zypper       | ✅      |
+| Arch Linux, Manjaro, EndeavourOS…                        | Pacman       | ✅      |
+| Alpine, Gentoo, NixOS, openSUSE MicroOS…                 | —            | ❌      |
+
+Dans un conteneur (LXC, Docker, Podman, WSL), la vérification du noyau est ignorée : c’est celui de l’hôte.
+
+---
+
+## 🖧 Cluster Proxmox VE
+
+Sur un nœud membre d’un cluster (présence de `/etc/pve/corosync.conf`), le script vérifie avant tout redémarrage que le cluster est sain :
+
+- quorum atteint (`pvecm status` → `Quorate: Yes`) ;
+- tous les nœuds présents (`Total votes` = `Expected votes`) ;
+- Ceph en `HEALTH_OK`, s’il est utilisé sur le cluster.
+
+Tant que ce n’est pas le cas, il attend et revérifie toutes les `PVE_HEALTH_INTERVAL` secondes (30 par défaut). Au bout de `PVE_HEALTH_TIMEOUT` secondes (30 minutes par défaut), il abandonne **sans redémarrer** et se termine avec le code 3.
+
+⚠️ Si le script est planifié sur plusieurs nœuds, décale les horaires (par exemple 30 minutes d’écart) : deux nœuds qui vérifient au même moment verraient tous les deux un cluster sain et redémarreraient ensemble.
 
 ---
 
@@ -40,18 +65,36 @@
 | `--no-reboot`      | Ne pas redémarrer automatiquement après mise à jour          |
 | `--force-reboot`   | Forcer un redémarrage même si non détecté comme nécessaire   |
 | `--dnf-optimize`   | Optimise DNF (miroirs rapides, téléchargements parallèles…)  |
+| `--no-apps`        | Ne pas mettre à jour les Flatpak et les Snap                 |
+| `--no-self-update` | Ne pas vérifier ni installer de nouvelle version du script   |
 | `--help`, `-h`     | Affiche l’aide sans exécuter la mise à jour                  |
+
 ---
 
 ## 🛠️ Variables configurables
 
 Les variables suivantes peuvent être modifiées en haut du script :
 
-| Variable         | Valeur par défaut | Description                                                      |
-|------------------|-------------------|------------------------------------------------------------------|
-| `AUTO_REBOOT`    | `true`            | Active le redémarrage automatique si requis                      |
-| `FORCE_REBOOT`   | `false`           | Forcer le redémarrage même si le système ne le demande pas       |
-| `DNF_OPTIMIZE`   | `false`           | Active l’optimisation de DNF (utile si l’option n’est pas passée)|
+| Variable              | Valeur par défaut | Description                                                      |
+|-----------------------|-------------------|------------------------------------------------------------------|
+| `AUTO_REBOOT`         | `true`            | Active le redémarrage automatique si requis                      |
+| `FORCE_REBOOT`        | `false`           | Forcer le redémarrage même si le système ne le demande pas       |
+| `DNF_OPTIMIZE`        | `false`           | Active l’optimisation de DNF (utile si l’option n’est pas passée)|
+| `SELF_UPDATE`         | `true`            | Auto-mise à jour du script depuis GitLab                         |
+| `UPDATE_APPS`         | `true`            | Mise à jour des Flatpak et des Snap                              |
+| `PVE_HEALTH_TIMEOUT`  | `1800`            | Cluster Proxmox : attente maximale (s) d’un cluster sain         |
+| `PVE_HEALTH_INTERVAL` | `30`              | Cluster Proxmox : intervalle (s) entre deux vérifications        |
+
+---
+
+## 🔚 Codes de sortie
+
+| Code | Signification                                                  |
+|------|----------------------------------------------------------------|
+| `0`  | Succès                                                         |
+| `1`  | Erreur (option inconnue, pas de sudo, autre exécution en cours…) |
+| `2`  | Distribution ou gestionnaire de paquets non pris en charge     |
+| `3`  | Redémarrage annulé : cluster Proxmox pas sain                  |
 
 ---
 
@@ -62,7 +105,17 @@ Exécute cette commande sur n’importe quelle machine :
 ```bash
 curl -fsSL https://gitlab.com/demoniak/update-linux/-/raw/main/update -o /tmp/update
 sudo install -Dm755 /tmp/update /usr/local/bin/update
+```
 
+Exemple en tâche planifiée (sans question, sans redémarrage automatique) :
 
-## Nouveauté (2025-08-11)
-- Compatibilité conteneurs LXC : correction de la détection de noyau et ignorance du reboot côté conteneur.
+```bash
+0 4 * * 0 /usr/local/bin/update --no-reboot >> /var/log/update-linux.log 2>&1
+```
+
+---
+
+## Nouveautés
+
+- **2.45.0** : openSUSE (Zypper) et Arch (Pacman), Flatpak et Snap, protection des clusters Proxmox avant redémarrage, verrou d’exécution, option `--no-self-update`, prise en charge des dérivées (via `ID_LIKE`) et de `yum`, meilleure détection des conteneurs, corrections pour les exécutions non interactives et l’auto-mise à jour. Voir le [CHANGELOG](CHANGELOG.md).
+- **2025-08-11** : compatibilité conteneurs LXC : correction de la détection de noyau et ignorance du reboot côté conteneur.

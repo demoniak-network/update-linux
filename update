@@ -1,10 +1,14 @@
 #!/bin/bash
-# Version: 2.44.4
+# Version: 2.45.0
 
 # 🔧 Variables modifiables
-AUTO_REBOOT=true       # Redémarrage automatique si nécessaire
-FORCE_REBOOT=false     # Forcer le redémarrage même s'il n'est pas détecté
-DNF_OPTIMIZE=false     # Optimiser le fichier /etc/dnf/dnf.conf si demandé
+AUTO_REBOOT=true          # Redémarrage automatique si nécessaire
+FORCE_REBOOT=false        # Forcer le redémarrage même s'il n'est pas détecté
+DNF_OPTIMIZE=false        # Optimiser le fichier /etc/dnf/dnf.conf si demandé
+SELF_UPDATE=true          # Auto-mise à jour du script depuis GitLab
+UPDATE_APPS=true          # Mettre aussi à jour les Flatpak et les Snap s'ils sont installés
+PVE_HEALTH_TIMEOUT=1800   # Cluster Proxmox : attente maximale (s) d'un cluster sain avant redémarrage
+PVE_HEALTH_INTERVAL=30    # Cluster Proxmox : intervalle (s) entre deux vérifications
 
 # Fonction d'affichage de l'aide
 show_help() {
@@ -18,6 +22,8 @@ show_help() {
 │   --no-reboot      Ne pas redémarrer automatiquement après la mise à jour  │
 │   --force-reboot   Forcer un redémarrage même s'il n'est pas détecté       │
 │   --dnf-optimize   Optimise DNF (miroirs rapides, + téléchargements, etc.) │
+│   --no-apps        Ne pas mettre à jour les Flatpak et les Snap            │
+│   --no-self-update Pas d'auto-mise à jour du script depuis GitLab          │
 │   --help, -h       Affiche ce message d'aide et quitte                     │
 │                                                                            │
 │ Variables modifiables (en haut du script) :                                │
@@ -27,17 +33,65 @@ show_help() {
 EOF
 }
 
+# Les anciennes versions (<= 2.44.4) relançaient le script après mise à jour avec
+# toutes les options collées en un seul argument ("--no-reboot --force-reboot"),
+# ou avec un argument vide : on les sépare et on ignore les vides.
+ARGS=()
+for arg in "$@"; do
+    read -ra ARG_PARTS <<< "$arg"
+    ARGS+=("${ARG_PARTS[@]}")
+done
+
+# Options traitées avant tout (--help sans accès réseau)
+for arg in "${ARGS[@]}"; do
+    case "$arg" in
+        --help|-h)
+            show_help
+            exit 0
+            ;;
+        --no-self-update)
+            SELF_UPDATE=false
+            ;;
+    esac
+done
+
+# Session interactive (terminal) ou non (cron, Ansible, ssh sans tty...)
+if [ -t 0 ]; then
+    INTERACTIVE=true
+else
+    INTERACTIVE=false
+fi
+
+# Vérifie si l'utilisateur est root ou si sudo est disponible
+if [ "$(id -u)" -eq 0 ]; then
+    SUDO=""
+elif command -v sudo >/dev/null 2>&1; then
+    SUDO="sudo"
+else
+    echo "❌ Ce script nécessite sudo ou l'exécution en tant que root."
+    exit 1
+fi
+
+SCRIPT_URL="https://gitlab.com/demoniak/update-linux/-/raw/main/update"
+SCRIPT_PATH="$(readlink -f "$0")"
+LOCAL_VERSION=$(grep -m1 '^# Version:' "$SCRIPT_PATH" | awk '{print $3}')
+
+# Verrou : une seule exécution à la fois (cron + lancement manuel).
+# Le verrou est posé sur le script lui-même : aucun fichier à créer.
+if command -v flock >/dev/null 2>&1; then
+    exec 9< "$SCRIPT_PATH"
+    if ! flock -n 9; then
+        echo "❌ Une autre exécution du script est déjà en cours."
+        exit 1
+    fi
+fi
+
 # Affichage du cartouche
-clear
+[ -t 1 ] && clear
 show_help
 
 ###############################################################################
 # 🔄 Auto-mise à jour depuis GitLab
-SCRIPT_URL="https://gitlab.com/demoniak/update-linux/-/raw/main/update"
-SCRIPT_PATH="$(readlink -f "$0")"
-TMP_SCRIPT="$(mktemp)"
-LOCAL_VERSION=$(grep '^# Version:' "$SCRIPT_PATH" | awk '{print $3}')
-
 echo
 
 version_greater() {
@@ -55,58 +109,61 @@ version_greater() {
 }
 
 check_for_update() {
+    local tmp_script remote_version owner group
+
     echo "🌐 Vérification de mise à jour sur GitLab..."
-    if curl -fsSL "$SCRIPT_URL" -o "$TMP_SCRIPT"; then
-        REMOTE_VERSION=$(grep '^# Version:' "$TMP_SCRIPT" | awk '{print $3}')
-        echo "🔎 Version locale   : $LOCAL_VERSION"
-        echo "🔎 Version distante : $REMOTE_VERSION"
-        
-        if version_greater "$REMOTE_VERSION" "$LOCAL_VERSION"; then
-            echo "🔄 Nouvelle version disponible : $REMOTE_VERSION"
-            echo "⚙️  Préparation de la mise à jour..."
+    tmp_script="$(mktemp)" || return 0
 
-            INSTALLER=$(mktemp)
-            cat <<EOF > "$INSTALLER"
-#!/bin/bash
-echo "🔐 Mise à jour du script avec sudo..."
-sudo cp "$TMP_SCRIPT" "$SCRIPT_PATH" && sudo chmod +x "$SCRIPT_PATH"
-echo "✅ Script mis à jour. Relance..."
-exec "$SCRIPT_PATH" "$@"
-EOF
-            chmod +x "$INSTALLER"
-
-            echo "⏳ Mise à jour dans 3 secondes..."
-            sleep 3
-            exec "$INSTALLER" "$@"
-            exit
-        else
-            echo "✅ Le script est à jour."
-        fi
-    else
+    if ! curl -fsSL --max-time 30 "$SCRIPT_URL" -o "$tmp_script"; then
         echo "❌ Impossible de vérifier les mises à jour sur GitLab."
+        rm -f "$tmp_script"
+        return 0
     fi
+
+    remote_version=$(grep -m1 '^# Version:' "$tmp_script" | awk '{print $3}')
+    echo "🔎 Version locale   : $LOCAL_VERSION"
+    echo "🔎 Version distante : $remote_version"
+
+    if [ -z "$remote_version" ] || ! version_greater "$remote_version" "$LOCAL_VERSION"; then
+        echo "✅ Le script est à jour."
+        rm -f "$tmp_script"
+        return 0
+    fi
+
+    echo "🔄 Nouvelle version disponible : $remote_version"
+
+    # Refuse un fichier tronqué ou qui n'est pas un script bash valide
+    if [ "$(head -n1 "$tmp_script")" != "#!/bin/bash" ] || ! bash -n "$tmp_script" 2>/dev/null; then
+        echo "❌ Le script téléchargé est invalide, mise à jour annulée."
+        rm -f "$tmp_script"
+        return 0
+    fi
+
+    # Installe la nouvelle version en gardant le propriétaire du fichier actuel
+    owner=$(stat -c %u "$SCRIPT_PATH")
+    group=$(stat -c %g "$SCRIPT_PATH")
+    echo "🔐 Installation de la nouvelle version..."
+    if $SUDO install -m 755 -o "$owner" -g "$group" "$tmp_script" "$SCRIPT_PATH"; then
+        rm -f "$tmp_script"
+        echo "✅ Script mis à jour. Relance..."
+        exec "$SCRIPT_PATH" "$@"
+    fi
+
+    echo "❌ Échec de l'installation, poursuite avec la version actuelle."
+    rm -f "$tmp_script"
 }
 
-check_for_update "$@"
+if $SELF_UPDATE; then
+    check_for_update "$@"
+else
+    echo "ℹ️  Auto-mise à jour désactivée (--no-self-update). Version : $LOCAL_VERSION"
+fi
 ###############################################################################
 
 set -e  # Quitter en cas d'erreur
 
-# Vérifie si l'utilisateur est root ou si sudo est disponible
-if ! command -v sudo >/dev/null 2>&1; then
-    if [ "$(id -u)" -ne 0 ]; then
-        echo "❌ Ce script nécessite sudo ou l'exécution en tant que root."
-        exit 1
-    else
-        SUDO=""
-    fi
-else
-    SUDO="sudo"
-fi
-
 # Traitement des options
-for arg in "$@"; do
-    [ -z "$arg" ] && continue
+for arg in "${ARGS[@]}"; do
     case "$arg" in
         --no-reboot)
             AUTO_REBOOT=false
@@ -117,6 +174,11 @@ for arg in "$@"; do
             ;;
         --dnf-optimize)
             DNF_OPTIMIZE=true
+            ;;
+        --no-apps)
+            UPDATE_APPS=false
+            ;;
+        --no-self-update)
             ;;
         --help|-h)
             show_help
@@ -164,6 +226,9 @@ optimize_dnf() {
 
 # Vérifie si optimisation DNF déjà présente
 check_dnf_optimization_needed() {
+    # Déjà demandée avec --dnf-optimize : inutile de poser la question
+    $DNF_OPTIMIZE && return 0
+
     DNF_CONF="/etc/dnf/dnf.conf"
 
     REQUIRED_OPTIONS=(
@@ -185,13 +250,120 @@ check_dnf_optimization_needed() {
 
     if [ ${#MISSING_OPTIONS[@]} -gt 0 ]; then
         echo "🧐 Certaines optimisations DNF sont absentes du fichier $DNF_CONF."
-        read -rp "👉 Voulez-vous les appliquer maintenant ? (o/N) : " ANSWER
+        if ! $INTERACTIVE; then
+            echo "ℹ️  Session non interactive : optimisation DNF ignorée (utilisez --dnf-optimize)."
+            return 0
+        fi
+        read -rp "👉 Voulez-vous les appliquer maintenant ? (o/N) : " ANSWER || ANSWER=""
         if [[ "$ANSWER" =~ ^[oOyY]$ ]]; then
             DNF_OPTIMIZE=true
         else
             echo "ℹ️  Optimisation DNF ignorée."
         fi
     fi
+}
+
+# Zypper : les codes 100 à 103 sont informatifs, pas des erreurs
+zypper_upgrade() {
+    local rc=0
+    "${ZYPPER[@]}" "$ZYPPER_CMD" --auto-agree-with-licenses || rc=$?
+    if [ "$rc" -eq 103 ]; then
+        # zypper s'est mis à jour lui-même : il faut relancer la commande
+        rc=0
+        "${ZYPPER[@]}" "$ZYPPER_CMD" --auto-agree-with-licenses || rc=$?
+    fi
+    case "$rc" in
+        0|100|101)
+            ;;
+        102)
+            REBOOT_NEEDED=true
+            ;;
+        *)
+            echo "❌ zypper a échoué (code $rc)."
+            exit "$rc"
+            ;;
+    esac
+}
+
+# Flatpak et Snap : un échec ne bloque pas le reste du script
+update_apps() {
+    if command -v flatpak >/dev/null 2>&1; then
+        echo "➡ Mise à jour des Flatpak"
+        $SUDO flatpak update --system -y --noninteractive || echo "⚠️  Échec de la mise à jour des Flatpak système."
+        $SUDO flatpak uninstall --system --unused -y --noninteractive || true
+        if [ "$(id -u)" -ne 0 ]; then
+            flatpak update --user -y --noninteractive || echo "⚠️  Échec de la mise à jour des Flatpak utilisateur."
+        fi
+    fi
+    if command -v snap >/dev/null 2>&1; then
+        echo "➡ Mise à jour des Snap"
+        $SUDO snap refresh || echo "⚠️  Échec de la mise à jour des Snap."
+    fi
+}
+
+# Proxmox VE : nœud membre d'un cluster ?
+is_pve_cluster() {
+    command -v pvecm >/dev/null 2>&1 && [ -f /etc/pve/corosync.conf ]
+}
+
+# Proxmox VE : renvoie 0 si le cluster est sain, sinon affiche la raison.
+# Sain = quorum atteint, tous les votes présents (tous les nœuds en ligne) et Ceph HEALTH_OK s'il est utilisé.
+pve_cluster_health() {
+    local status quorate expected total ceph_status
+
+    if ! status=$($SUDO pvecm status 2>&1); then
+        echo "pvecm status a échoué"
+        return 1
+    fi
+    quorate=$(echo "$status" | awk -F: '/^Quorate:/ { gsub(/[[:space:]]/, "", $2); print $2 }')
+    expected=$(echo "$status" | awk -F: '/^Expected votes:/ { gsub(/[[:space:]]/, "", $2); print $2 }')
+    total=$(echo "$status" | awk -F: '/^Total votes:/ { gsub(/[[:space:]]/, "", $2); print $2 }')
+
+    if [ "$quorate" != "Yes" ]; then
+        echo "cluster sans quorum"
+        return 1
+    fi
+    if [ -z "$expected" ] || [ "$total" != "$expected" ]; then
+        echo "nœud(s) absent(s) : ${total:-?} vote(s) sur ${expected:-?}"
+        return 1
+    fi
+
+    if command -v ceph >/dev/null 2>&1 && [ -f /etc/pve/ceph.conf ]; then
+        ceph_status=$($SUDO timeout 30 ceph health 2>/dev/null | awk '{ print $1 }') || ceph_status=""
+        if [ "$ceph_status" != "HEALTH_OK" ]; then
+            echo "Ceph : ${ceph_status:-pas de réponse}"
+            return 1
+        fi
+    fi
+    return 0
+}
+
+# Proxmox VE : attend que le cluster soit sain (au plus PVE_HEALTH_TIMEOUT secondes)
+wait_pve_cluster_healthy() {
+    local waited=0 reason
+
+    is_pve_cluster || return 0
+
+    echo "🖧  Cluster Proxmox détecté : vérification de l'état du cluster avant redémarrage..."
+    while ! reason=$(pve_cluster_health); do
+        if [ "$waited" -ge "$PVE_HEALTH_TIMEOUT" ]; then
+            echo "❌ Cluster Proxmox toujours pas sain après ${PVE_HEALTH_TIMEOUT} s ($reason)."
+            return 1
+        fi
+        echo "⏳ Cluster pas sain ($reason). Nouvelle vérification dans ${PVE_HEALTH_INTERVAL} s..."
+        sleep "$PVE_HEALTH_INTERVAL"
+        waited=$((waited + PVE_HEALTH_INTERVAL))
+    done
+    echo "✅ Cluster Proxmox sain (quorum et tous les nœuds présents)."
+}
+
+# Redémarre, sauf si le cluster Proxmox n'est pas sain
+do_reboot() {
+    if ! wait_pve_cluster_healthy; then
+        echo "🚫 Redémarrage annulé. Relancez-le quand le cluster sera sain : sudo reboot"
+        exit 3
+    fi
+    $SUDO reboot
 }
 
 echo "🔍 Détection du système..."
@@ -213,57 +385,189 @@ fi
 
 echo "📦 Mise à jour pour : $OS_DISPLAY ($ID, $ARCHITECTURE)"
 
-if [[ "$ID" =~ (rhel|centos|fedora|rocky|almalinux) ]]; then
-    check_dnf_optimization_needed
-fi
+# Famille de la distribution : ID puis ID_LIKE (couvre les dérivées :
+# Pop!_OS, elementary, Kali, Raspbian, Oracle Linux, Amazon Linux, Manjaro, SLES...)
+OS_FAMILY=""
+for os_id in $ID $ID_LIKE; do
+    case "$os_id" in
+        debian|ubuntu|linuxmint|zorin)
+            OS_FAMILY=debian
+            break
+            ;;
+        rhel|centos|fedora|rocky|almalinux)
+            OS_FAMILY=rhel
+            break
+            ;;
+        opensuse*|suse|sles|sled)
+            OS_FAMILY=suse
+            break
+            ;;
+        arch)
+            OS_FAMILY=arch
+            break
+            ;;
+    esac
+done
 
-if $DNF_OPTIMIZE && [[ "$ID" =~ (rhel|centos|fedora|rocky|almalinux) ]]; then
-    optimize_dnf
-fi
-
-case "$ID" in
-    ubuntu|debian|linuxmint|zorin)
-        echo "➡ Mise à jour avec APT"
-        export DEBIAN_FRONTEND=noninteractive
-        export NEEDRESTART_SUSPEND=1
-        $SUDO apt update
-        $SUDO apt full-upgrade -y
-        $SUDO apt autoremove -y
-        $SUDO apt clean -y
+# Gestionnaire de paquets
+PKG_MGR=""
+case "$OS_FAMILY" in
+    debian)
+        command -v apt >/dev/null 2>&1 && PKG_MGR=apt
         ;;
-    rhel|centos|fedora|rocky|almalinux)
+    rhel)
+        # dnf si disponible, sinon yum (RHEL/CentOS 7, Amazon Linux 2)
+        if command -v dnf >/dev/null 2>&1; then
+            PKG_MGR=dnf
+        elif command -v yum >/dev/null 2>&1; then
+            PKG_MGR=yum
+        fi
+        ;;
+    suse)
+        command -v zypper >/dev/null 2>&1 && PKG_MGR=zypper
+        ;;
+    arch)
+        command -v pacman >/dev/null 2>&1 && PKG_MGR=pacman
+        ;;
+    *)
+        echo "❌ Distribution non prise en charge : $ID${ID_LIKE:+ (famille : $ID_LIKE)}"
+        exit 2
+        ;;
+esac
+
+if [ -z "$PKG_MGR" ]; then
+    echo "❌ Aucun gestionnaire de paquets trouvé pour $ID (famille $OS_FAMILY)."
+    exit 2
+fi
+
+if [ "$PKG_MGR" = dnf ]; then
+    check_dnf_optimization_needed
+    if $DNF_OPTIMIZE; then
+        optimize_dnf
+    fi
+fi
+
+REBOOT_NEEDED=false
+
+case "$PKG_MGR" in
+    apt)
+        echo "➡ Mise à jour avec APT"
+        # sudo efface l'environnement : les variables sont passées via env.
+        # Les options dpkg gardent les fichiers de config locaux sans poser de question.
+        APT=($SUDO env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt)
+        DPKG_OPTS=(-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
+        "${APT[@]}" update
+        "${APT[@]}" "${DPKG_OPTS[@]}" full-upgrade -y
+        "${APT[@]}" "${DPKG_OPTS[@]}" autoremove -y
+        "${APT[@]}" clean
+        ;;
+    dnf)
         echo "➡ Mise à jour avec DNF"
         $SUDO dnf upgrade --refresh -y
         $SUDO dnf autoremove -y
         $SUDO dnf clean all
         ;;
-    *)
-        echo "❌ Distribution non prise en charge : $ID"
-        exit 2
+    yum)
+        echo "➡ Mise à jour avec YUM"
+        $SUDO yum clean expire-cache
+        $SUDO yum update -y
+        $SUDO yum autoremove -y
+        $SUDO yum clean all
+        ;;
+    zypper)
+        echo "➡ Mise à jour avec Zypper"
+        # dup pour les distributions en continu (Tumbleweed, Slowroll), update sinon
+        case "$ID" in
+            *tumbleweed*|*slowroll*) ZYPPER_CMD=dup ;;
+            *) ZYPPER_CMD=update ;;
+        esac
+        ZYPPER=($SUDO zypper --non-interactive)
+        "${ZYPPER[@]}" refresh
+        zypper_upgrade
+        "${ZYPPER[@]}" clean --all
+        ;;
+    pacman)
+        echo "➡ Mise à jour avec Pacman"
+        $SUDO pacman -Syu --noconfirm
+        # Paquets orphelins (équivalent d'autoremove)
+        ORPHANS=$(pacman -Qdtq 2>/dev/null || true)
+        if [ -n "$ORPHANS" ]; then
+            echo "$ORPHANS" | $SUDO pacman -Rns --noconfirm -
+        fi
+        # Cache : garde les 2 dernières versions si paccache (pacman-contrib) est installé
+        if command -v paccache >/dev/null 2>&1; then
+            $SUDO paccache -rk2
+        else
+            $SUDO pacman -Sc --noconfirm
+        fi
         ;;
 esac
+
+if $UPDATE_APPS; then
+    update_apps
+fi
 
 echo "✅ Mise à jour terminée."
 
 echo "🔄 Vérification si un redémarrage est nécessaire..."
-REBOOT_NEEDED=false
 
 if [ -f /var/run/reboot-required ]; then
     REBOOT_NEEDED=true
 fi
 
-if [[ "$ID" =~ (rhel|centos|fedora|rocky|almalinux) ]]; then
+if [ "$OS_FAMILY" = rhel ]; then
+    # needs-restarting -r renvoie 1 si un redémarrage est nécessaire.
+    # yum / DNF 4 : commande needs-restarting (yum-utils, dnf-utils) ; DNF 5 : dnf needs-restarting.
+    NR_STATUS=0
     if command -v needs-restarting >/dev/null 2>&1; then
-        if ! needs-restarting -r >/dev/null 2>&1; then
-            REBOOT_NEEDED=true
-        fi
+        needs-restarting -r >/dev/null 2>&1 || NR_STATUS=$?
+    elif [ "$PKG_MGR" = dnf ] && dnf needs-restarting --help >/dev/null 2>&1; then
+        dnf needs-restarting -r >/dev/null 2>&1 || NR_STATUS=$?
+    fi
+    if [ "$NR_STATUS" -eq 1 ]; then
+        REBOOT_NEEDED=true
     fi
 fi
 
-if grep -qa container=lxc /proc/1/environ 2>/dev/null || grep -qaE '(^|/)lxc(/|$)|container' /proc/1/cgroup 2>/dev/null; then
-    echo "ℹ️  Détection : conteneur LXC — pas de noyau local, le kernel est celui de l’hôte. Pas de redémarrage requis."
+if [ "$PKG_MGR" = zypper ]; then
+    # zypper needs-rebooting renvoie 102 si un redémarrage est nécessaire
+    NR_STATUS=0
+    $SUDO zypper needs-rebooting >/dev/null 2>&1 || NR_STATUS=$?
+    if [ "$NR_STATUS" -eq 102 ]; then
+        REBOOT_NEEDED=true
+    fi
+fi
+
+# Conteneur (LXC, Docker, Podman, WSL...) : le noyau est celui de l'hôte.
+# systemd-detect-virt fonctionne sans root, contrairement à la lecture de /proc/1/environ.
+CONTAINER=""
+if command -v systemd-detect-virt >/dev/null 2>&1; then
+    CONTAINER=$(systemd-detect-virt --container 2>/dev/null) || CONTAINER=""
+    [ "$CONTAINER" = none ] && CONTAINER=""
+fi
+if [ -z "$CONTAINER" ]; then
+    if grep -qa container=lxc /proc/1/environ 2>/dev/null || grep -qaE '(^|/)lxc(/|$)' /proc/1/cgroup 2>/dev/null; then
+        CONTAINER=lxc
+    elif [ -f /.dockerenv ]; then
+        CONTAINER=docker
+    elif [ -f /run/.containerenv ]; then
+        CONTAINER=podman
+    elif grep -qa container /proc/1/cgroup 2>/dev/null; then
+        CONTAINER=conteneur
+    fi
+fi
+
+CURRENT_KERNEL=$(uname -r)
+if [ -n "$CONTAINER" ]; then
+    echo "ℹ️  Détection : conteneur ($CONTAINER) — pas de noyau local, le kernel est celui de l’hôte. Pas de vérification du noyau."
+elif [ "$OS_FAMILY" = arch ]; then
+    # Arch : /boot/vmlinuz-linux ne contient pas la version. Après une mise à jour du
+    # noyau, les modules du noyau actif sont supprimés : leur absence impose un redémarrage.
+    if [ ! -d "/usr/lib/modules/$CURRENT_KERNEL" ]; then
+        echo "⚠️  Les modules du noyau actif ($CURRENT_KERNEL) ont été remplacés : nouveau noyau installé."
+        REBOOT_NEEDED=true
+    fi
 else
-    CURRENT_KERNEL=$(uname -r)
     LATEST_KERNEL=$(ls -v /boot/vmlinuz-* 2>/dev/null | grep -v rescue | sed 's|/boot/vmlinuz-||' | tail -n1)
     if [ -n "$LATEST_KERNEL" ] && [ "$CURRENT_KERNEL" != "$LATEST_KERNEL" ]; then
         echo "⚠️  Un nouveau noyau est installé ($LATEST_KERNEL), mais le noyau actif est $CURRENT_KERNEL."
@@ -276,6 +580,12 @@ if $FORCE_REBOOT || $REBOOT_NEEDED; then
     echo "⚠️  Un redémarrage est nécessaire."
 
     if $AUTO_REBOOT; then
+        # Cluster Proxmox : on attend d'abord que le cluster soit sain
+        if ! wait_pve_cluster_healthy; then
+            echo "🚫 Redémarrage annulé. Relancez-le quand le cluster sera sain : sudo reboot"
+            exit 3
+        fi
+
         echo "🔁 Redémarrage automatique dans 10 secondes. Appuie sur Ctrl+C pour annuler."
 
         BAR=""
@@ -288,15 +598,18 @@ if $FORCE_REBOOT || $REBOOT_NEEDED; then
         done
 
         echo -e "\n⏳ Temps écoulé. Redémarrage..."
-        $SUDO reboot
-    else
-        read -rp "❓ Souhaitez-vous redémarrer maintenant ? (o/N) : " ANSWER
+        # Nouvelle vérification juste avant le redémarrage
+        do_reboot
+    elif $INTERACTIVE; then
+        read -rp "❓ Souhaitez-vous redémarrer maintenant ? (o/N) : " ANSWER || ANSWER=""
         if [[ "$ANSWER" =~ ^[oOyY]$ ]]; then
             echo "🔁 Redémarrage en cours..."
-            $SUDO reboot
+            do_reboot
         else
             echo "ℹ️  Vous pouvez redémarrer plus tard avec la commande : sudo reboot"
         fi
+    else
+        echo "ℹ️  Redémarrage non effectué (--no-reboot). Pensez à lancer : sudo reboot"
     fi
 else
     echo "✅ Aucun redémarrage nécessaire."

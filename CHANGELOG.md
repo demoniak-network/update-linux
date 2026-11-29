@@ -1,10 +1,40 @@
-## [2.44.2] - 2025-08-11
-### Fixed
-- LXC: mise à jour du bloc de détection noyau. Le script ne lit plus `/boot` dans les conteneurs et ne signale plus de faux positifs.
-
 # 📝 Changelog – update-linux
 
 Toutes les modifications notables du script sont listées ici.
+
+---
+
+## [2.45.0] – 2026-11-29
+### ✨ Ajout
+- Détection de la famille de distribution avec `ID_LIKE` : les dérivées de Debian/Ubuntu (Pop!_OS, elementary, Kali, Raspbian…) et de RHEL/Fedora (Oracle Linux, Amazon Linux…) sont prises en charge.
+- `yum` est utilisé quand `dnf` n’existe pas (RHEL/CentOS 7, Amazon Linux 2).
+- Détection des conteneurs avec `systemd-detect-virt` (LXC, Docker, Podman, WSL), fiable même sans root.
+- openSUSE / SLES avec Zypper (`update`, ou `dup` pour Tumbleweed et Slowroll). Redémarrage détecté avec `zypper needs-rebooting`.
+- Arch / Manjaro / EndeavourOS avec Pacman, suppression des paquets orphelins et nettoyage du cache. Redémarrage détecté par l’absence des modules du noyau actif.
+- Mise à jour des Flatpak et des Snap s’ils sont installés (option `--no-apps` pour la désactiver).
+- Cluster Proxmox VE : avant de redémarrer, le script attend que le cluster soit sain (quorum, tous les nœuds présents, Ceph `HEALTH_OK`). Au bout de 30 minutes, il abandonne sans redémarrer (code de sortie 3).
+- Verrou avec `flock` : une seule exécution à la fois.
+- Option `--no-self-update` (variable `SELF_UPDATE`) pour désactiver l’auto-mise à jour.
+
+### 🛠 Correction
+- Passage depuis les versions ≤ 2.44.4 : les options collées en un seul argument par l’ancienne auto-mise à jour sont séparées.
+- APT : `DEBIAN_FRONTEND` et `NEEDRESTART_SUSPEND` sont maintenant transmis à `apt` (sudo les effaçait). Les fichiers de config modifiés localement sont conservés sans question (`--force-confdef`, `--force-confold`).
+- Auto-mise à jour : les options sont conservées à la relance (plusieurs options arrivaient collées en un seul argument).
+- Auto-mise à jour : le fichier téléchargé doit être un script bash valide, sinon la mise à jour est annulée. Le propriétaire du script installé est conservé.
+- Exécution non interactive (cron, Ansible, ssh sans terminal) : plus aucune question n’est posée, le script ne s’arrête plus avant la mise à jour sur RHEL/Fedora.
+- Redémarrage : détection avec `dnf needs-restarting` (DNF 5). Seul le code de retour 1 signale un redémarrage nécessaire.
+- `--dnf-optimize` ne repose plus la question de l’optimisation DNF.
+
+### ✅ Amélioration
+- `--help` s’affiche sans vérifier les mises à jour sur GitLab.
+- Les fichiers temporaires sont supprimés.
+- `clear` seulement si la sortie est un terminal.
+
+---
+
+## [2.44.2] – 2025-08-11
+### 🛠 Correction
+- LXC : mise à jour du bloc de détection noyau. Le script ne lit plus `/boot` dans les conteneurs et ne signale plus de faux positifs.
 
 ---
 
