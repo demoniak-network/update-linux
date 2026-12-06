@@ -1,6 +1,6 @@
 # 🔧 update-linux
 
-**Script intelligent de mise à jour pour distributions Linux APT/DNF/YUM/Zypper/Pacman avec reboot automatique, détection de noyau, protection des clusters Proxmox et mise à jour auto depuis GitLab.**
+**Script intelligent de mise à jour pour distributions Linux APT/DNF/YUM/Zypper/Pacman avec reboot automatique, détection de noyau, protection des clusters Proxmox et mise à jour auto depuis GitHub.**
 
 ---
 
@@ -18,7 +18,7 @@
 - Redémarrage automatique (avec barre de progression)
 - **Cluster Proxmox VE : pas de redémarrage tant que le cluster n’est pas sain**
 - Options pour forcer ou ignorer le redémarrage
-- Mise à jour automatique du script depuis GitLab (désactivable avec `--no-self-update`)
+- Mise à jour automatique du script depuis GitHub (désactivable avec `--no-self-update`)
 - Verrou : une seule exécution à la fois (cron + lancement manuel)
 - Affichage d’une aide avec `--help` ou `-h`
 - Compatible avec `sudo` ou exécution root
@@ -177,7 +177,7 @@ Les variables suivantes peuvent être modifiées en haut du script :
 | `AUTO_REBOOT`         | `true`            | Active le redémarrage automatique si requis                      |
 | `FORCE_REBOOT`        | `false`           | Forcer le redémarrage même si le système ne le demande pas       |
 | `DNF_OPTIMIZE`        | `false`           | Active l’optimisation de DNF (utile si l’option n’est pas passée)|
-| `SELF_UPDATE`         | `true`            | Auto-mise à jour du script depuis GitLab                         |
+| `SELF_UPDATE`         | `true`            | Auto-mise à jour du script depuis GitHub                         |
 | `UPDATE_APPS`         | `true`            | Mise à jour des Flatpak et des Snap                              |
 | `PVE_HEALTH_TIMEOUT`  | `1800`            | Cluster Proxmox : attente maximale (s) d’un cluster sain         |
 | `PVE_HEALTH_INTERVAL` | `30`              | Cluster Proxmox : intervalle (s) entre deux vérifications        |
@@ -204,7 +204,7 @@ Les variables suivantes peuvent être modifiées en haut du script :
 Exécute cette commande sur n’importe quelle machine :
 
 ```bash
-curl -fsSL https://gitlab.com/demoniak/update-linux/-/raw/main/update -o /tmp/update
+curl -fsSL https://raw.githubusercontent.com/pamart/update-linux/main/update -o /tmp/update
 sudo install -Dm755 /tmp/update /usr/local/bin/update
 ```
 

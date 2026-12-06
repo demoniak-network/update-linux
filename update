@@ -1,11 +1,11 @@
 #!/bin/bash
-# Version: 2.47.0
+# Version: 2.48.0
 
 # 🔧 Variables modifiables
 AUTO_REBOOT=true          # Redémarrage automatique si nécessaire
 FORCE_REBOOT=false        # Forcer le redémarrage même s'il n'est pas détecté
 DNF_OPTIMIZE=false        # Optimiser le fichier /etc/dnf/dnf.conf si demandé
-SELF_UPDATE=true          # Auto-mise à jour du script depuis GitLab
+SELF_UPDATE=true          # Auto-mise à jour du script depuis GitHub
 UPDATE_APPS=true          # Mettre aussi à jour les Flatpak et les Snap s'ils sont installés
 PVE_HEALTH_TIMEOUT=1800   # Cluster Proxmox : attente maximale (s) d'un cluster sain avant redémarrage
 PVE_HEALTH_INTERVAL=30    # Cluster Proxmox : intervalle (s) entre deux vérifications
@@ -20,14 +20,14 @@ show_help() {
 ┌────────────────────────────────────────────────────────────────────────────┐
 │ Script de mise à jour système Linux                                        │
 │ Auteur : Frédéric Pamart                                                   │
-│ Dépôt : https://gitlab.com/demoniak/update-linux                           │
+│ Dépôt : https://github.com/pamart/update-linux                             │
 │                                                                            │
 │ Options disponibles :                                                      │
 │   --no-reboot      Ne pas redémarrer automatiquement après la mise à jour  │
 │   --force-reboot   Forcer un redémarrage même s'il n'est pas détecté       │
 │   --dnf-optimize   Optimise DNF (miroirs rapides, + téléchargements, etc.) │
 │   --no-apps        Ne pas mettre à jour les Flatpak et les Snap            │
-│   --no-self-update Pas d'auto-mise à jour du script depuis GitLab          │
+│   --no-self-update Pas d'auto-mise à jour du script depuis GitHub          │
 │   --no-log         Ne pas écrire le résumé dans le fichier de log          │
 │   --help, -h       Affiche ce message d'aide et quitte                     │
 │                                                                            │
@@ -77,7 +77,7 @@ else
     exit 1
 fi
 
-SCRIPT_URL="https://gitlab.com/demoniak/update-linux/-/raw/main/update"
+SCRIPT_URL="https://raw.githubusercontent.com/pamart/update-linux/main/update"
 SCRIPT_PATH="$(readlink -f "$0")"
 LOCAL_VERSION=$(grep -m1 '^# Version:' "$SCRIPT_PATH" | awk '{print $3}')
 
@@ -96,7 +96,7 @@ fi
 show_help
 
 ###############################################################################
-# 🔄 Auto-mise à jour depuis GitLab
+# 🔄 Auto-mise à jour depuis GitHub
 echo
 
 version_greater() {
@@ -116,11 +116,11 @@ version_greater() {
 check_for_update() {
     local tmp_script remote_version owner group
 
-    echo "🌐 Vérification de mise à jour sur GitLab..."
+    echo "🌐 Vérification de mise à jour sur GitHub..."
     tmp_script="$(mktemp)" || return 0
 
     if ! curl -fsSL --max-time 30 "$SCRIPT_URL" -o "$tmp_script"; then
-        echo "❌ Impossible de vérifier les mises à jour sur GitLab."
+        echo "❌ Impossible de vérifier les mises à jour sur GitHub."
         rm -f "$tmp_script"
         return 0
     fi

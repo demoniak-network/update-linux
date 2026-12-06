@@ -4,6 +4,14 @@ Toutes les modifications notables du script sont listées ici.
 
 ---
 
+## [2.48.0] – 2026-12-06
+### 🔄 Changement
+- Le dépôt du script passe de GitLab à GitHub : https://github.com/pamart/update-linux.
+- L’auto-mise à jour télécharge désormais le script depuis `https://raw.githubusercontent.com/pamart/update-linux/main/update`. Les copies installées en 2.47.0 ou avant récupèrent cette version depuis GitLab, puis se mettent à jour depuis GitHub.
+- Commande d’installation du README mise à jour.
+
+---
+
 ## [2.47.0] – 2026-11-29
 ### ✨ Ajout
 - Fichier de log (`LOG_FILE`, `/var/log/update-linux.log` par défaut) : un bloc par exécution avec date, machine, version du script, options, résumé et issue (redémarrage lancé, annulé, reporté, non effectué, interruption ou échec avec son code).
