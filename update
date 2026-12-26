@@ -1,5 +1,5 @@
 #!/bin/bash
-# Version: 2.48.0
+# Version: 2.48.1
 
 # 🔧 Variables modifiables
 AUTO_REBOOT=true          # Redémarrage automatique si nécessaire
@@ -555,6 +555,30 @@ add_reboot_reason() {
     esac
 }
 
+check_rpm_reboot() {
+    local status=0 report
+    local -a check
+    if command -v needs-restarting >/dev/null 2>&1; then
+        check=(needs-restarting -r)
+    elif [ "$PKG_MGR" = dnf ] && timeout -k 5 10 dnf needs-restarting --help </dev/null >/dev/null 2>&1; then
+        # Utiliser le cache de la transaction avant « dnf clean all ».
+        # Aucun téléchargement ni confirmation de clé GPG pendant ce contrôle.
+        check=($SUDO dnf -q --cacheonly --assumeno needs-restarting -r)
+    else
+        return 0
+    fi
+
+    echo "🔄 Vérification du redémarrage avec needs-restarting..."
+    report=$(timeout -k 5 30 "${check[@]}" </dev/null) || status=$?
+    # DNF renvoie aussi 1 en cas d'erreur (cache absent, par exemple),
+    # mais sans rapport sur la sortie standard.
+    if [ "$status" -eq 1 ] && { [ "${check[0]}" = needs-restarting ] || [ -n "$report" ]; }; then
+        add_reboot_reason "signalé par needs-restarting"
+    elif [ "$status" -ne 0 ]; then
+        echo "⚠️  Vérification needs-restarting incomplète (code $status)."
+    fi
+}
+
 show_summary() {
     local d="$SNAP_DIR" duration tool label
 
@@ -738,6 +762,7 @@ case "$PKG_MGR" in
         echo "➡ Mise à jour avec DNF"
         $SUDO dnf upgrade --refresh -y
         $SUDO dnf autoremove -y
+        check_rpm_reboot
         $SUDO dnf clean all
         ;;
     yum)
@@ -745,6 +770,7 @@ case "$PKG_MGR" in
         $SUDO yum clean expire-cache
         $SUDO yum update -y
         $SUDO yum autoremove -y
+        check_rpm_reboot
         $SUDO yum clean all
         ;;
     zypper)
@@ -794,20 +820,6 @@ echo "🔄 Vérification si un redémarrage est nécessaire..."
 
 if [ -f /var/run/reboot-required ]; then
     add_reboot_reason "demandé par le système"
-fi
-
-if [ "$OS_FAMILY" = rhel ]; then
-    # needs-restarting -r renvoie 1 si un redémarrage est nécessaire.
-    # yum / DNF 4 : commande needs-restarting (yum-utils, dnf-utils) ; DNF 5 : dnf needs-restarting.
-    NR_STATUS=0
-    if command -v needs-restarting >/dev/null 2>&1; then
-        needs-restarting -r >/dev/null 2>&1 || NR_STATUS=$?
-    elif [ "$PKG_MGR" = dnf ] && dnf needs-restarting --help >/dev/null 2>&1; then
-        dnf needs-restarting -r >/dev/null 2>&1 || NR_STATUS=$?
-    fi
-    if [ "$NR_STATUS" -eq 1 ]; then
-        add_reboot_reason "signalé par needs-restarting"
-    fi
 fi
 
 if [ "$PKG_MGR" = zypper ]; then
