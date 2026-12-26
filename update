@@ -1,5 +1,5 @@
 #!/bin/bash
-# Version: 2.48.2
+# Version: 2.48.3
 
 # 🔧 Variables modifiables
 AUTO_REBOOT=true          # Redémarrage automatique si nécessaire
@@ -77,7 +77,8 @@ else
     exit 1
 fi
 
-SCRIPT_URL="https://raw.githubusercontent.com/pamart/update-linux/main/update"
+SCRIPT_API="https://api.github.com/repos/demoniak-network/update-linux/contents/update?ref=main"
+SCRIPT_URL="https://raw.githubusercontent.com/demoniak-network/update-linux/main/update"
 SCRIPT_PATH="$(readlink -f "$0")"
 LOCAL_VERSION=$(grep -m1 '^# Version:' "$SCRIPT_PATH" | awk '{print $3}')
 
@@ -119,12 +120,16 @@ check_for_update() {
     echo "🌐 Vérification de mise à jour sur GitHub..."
     tmp_script="$(mktemp)" || return 0
 
-    # Varier l'URL à chaque vérification, même pour deux appels dans la même seconde.
-    if ! curl -fsSL --max-time 30 -H 'Cache-Control: no-cache' \
-        "${SCRIPT_URL}?check=$(date +%s)-${RANDOM}" -o "$tmp_script"; then
-        echo "❌ Impossible de vérifier les mises à jour sur GitHub."
-        rm -f "$tmp_script"
-        return 0
+    # Le cache de raw.githubusercontent.com peut ignorer les paramètres d'URL.
+    if ! curl -fsSL --max-time 15 -H 'Cache-Control: no-cache' \
+        -H 'Accept: application/vnd.github.raw+json' \
+        "${SCRIPT_API}&check=$(date +%s)-${RANDOM}" -o "$tmp_script"; then
+        echo "⚠️  API GitHub indisponible. La copie de secours peut dater de quelques minutes."
+        if ! curl -fsSL --max-time 15 "$SCRIPT_URL" -o "$tmp_script"; then
+            echo "❌ Impossible de vérifier les mises à jour sur GitHub."
+            rm -f "$tmp_script"
+            return 0
+        fi
     fi
 
     remote_version=$(grep -m1 '^# Version:' "$tmp_script" | awk '{print $3}')

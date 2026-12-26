@@ -4,6 +4,12 @@ Toutes les modifications notables du script sont listées ici.
 
 ---
 
+## [2.48.3] – 2026-12-26
+### 🐛 Correction
+- La vérification télécharge le script depuis l’API GitHub, car le téléchargement direct peut rester en cache même avec un paramètre variable. Si l’API est indisponible, le script avertit l’utilisateur et tente le téléchargement direct.
+
+---
+
 ## [2.48.2] – 2026-12-26
 ### 🐛 Correction
 - La vérification de version ajoute un paramètre variable à l’URL GitHub et demande la revalidation du cache pour éviter d’afficher une ancienne version après publication.
