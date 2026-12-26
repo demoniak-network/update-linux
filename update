@@ -1,5 +1,5 @@
 #!/bin/bash
-# Version: 2.48.3
+# Version: 2.48.4
 
 # 🔧 Variables modifiables
 AUTO_REBOOT=true          # Redémarrage automatique si nécessaire
@@ -568,9 +568,9 @@ check_rpm_reboot() {
     if command -v needs-restarting >/dev/null 2>&1; then
         check=(needs-restarting -r)
     elif [ "$PKG_MGR" = dnf ] && timeout -k 5 10 dnf needs-restarting --help </dev/null >/dev/null 2>&1; then
-        # Utiliser le cache de la transaction avant « dnf clean all ».
-        # Aucun téléchargement ni confirmation de clé GPG pendant ce contrôle.
-        check=($SUDO dnf -q --cacheonly --assumeno needs-restarting -r)
+        # Conserver les avis des dépôts en cache sans bloquer le contrôle
+        # des paquets installés si un dépôt n'a pas de cache local.
+        check=($SUDO dnf -q --cacheonly --assumeno --setopt='*.skip_if_unavailable=True' needs-restarting -r)
     else
         return 0
     fi

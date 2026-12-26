@@ -4,6 +4,12 @@ Toutes les modifications notables du script sont listées ici.
 
 ---
 
+## [2.48.4] – 2026-12-26
+### 🐛 Correction
+- Sur Fedora, `dnf needs-restarting` ignore les dépôts sans cache local et poursuit la vérification avec les paquets installés et les avis disponibles en cache.
+
+---
+
 ## [2.48.3] – 2026-12-26
 ### 🐛 Correction
 - La vérification télécharge le script depuis l’API GitHub, car le téléchargement direct peut rester en cache même avec un paramètre variable. Si l’API est indisponible, le script avertit l’utilisateur et tente le téléchargement direct.
