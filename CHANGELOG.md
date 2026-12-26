@@ -4,6 +4,12 @@ Toutes les modifications notables du script sont listées ici.
 
 ---
 
+## [2.48.2] – 2026-12-26
+### 🐛 Correction
+- La vérification de version ajoute un paramètre variable à l’URL GitHub et demande la revalidation du cache pour éviter d’afficher une ancienne version après publication.
+
+---
+
 ## [2.48.1] – 2026-12-26
 ### 🐛 Correction
 - Sur Fedora, la vérification du redémarrage utilise le cache DNF avant son nettoyage pour éviter une demande invisible de confirmation de clé GPG. Le contrôle `needs-restarting` est limité à 30 secondes.

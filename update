@@ -1,5 +1,5 @@
 #!/bin/bash
-# Version: 2.48.1
+# Version: 2.48.2
 
 # 🔧 Variables modifiables
 AUTO_REBOOT=true          # Redémarrage automatique si nécessaire
@@ -119,7 +119,9 @@ check_for_update() {
     echo "🌐 Vérification de mise à jour sur GitHub..."
     tmp_script="$(mktemp)" || return 0
 
-    if ! curl -fsSL --max-time 30 "$SCRIPT_URL" -o "$tmp_script"; then
+    # Varier l'URL à chaque vérification, même pour deux appels dans la même seconde.
+    if ! curl -fsSL --max-time 30 -H 'Cache-Control: no-cache' \
+        "${SCRIPT_URL}?check=$(date +%s)-${RANDOM}" -o "$tmp_script"; then
         echo "❌ Impossible de vérifier les mises à jour sur GitHub."
         rm -f "$tmp_script"
         return 0
