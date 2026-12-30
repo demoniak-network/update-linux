@@ -4,6 +4,17 @@ Toutes les modifications notables du script sont listées ici.
 
 ---
 
+## [2.48.5] – 2026-12-30
+- Redémarrage Proxmox dès validation des services et de Ceph. En cluster, vérification du quorum, des membres, des votes et du nouveau démarrage du nœud précédent sous coordination avec Ansible.
+- Suppression du délai aléatoire. Contrôle immédiat puis nouvel essai toutes les cinq secondes en cas de besoin.
+- Configuration persistante dans `/etc/update-linux.conf`, option `--version` et priorité de `--no-reboot`.
+- Vérification de la signature des futures versions, installation atomique et verrou stable pendant la relance.
+- Délais configurables, traitement strict des erreurs de dépôts APT, comparaison des noyaux de même famille et journalisation des échecs de redémarrage.
+- Code 4 pour les bilans partiels. Un inventaire en échec ne génère plus de suppressions fictives.
+- Tests locaux des gestionnaires de paquets, des contrôles Proxmox, des réservations concurrentes et des mises à jour signées.
+
+---
+
 ## [2.48.4] – 2026-12-26
 ### 🐛 Correction
 - Sur Fedora, `dnf needs-restarting` ignore les dépôts sans cache local et poursuit la vérification avec les paquets installés et les avis disponibles en cache.

@@ -12,10 +12,10 @@
 - Mise à jour des Flatpak et des Snap s’ils sont installés (désactivable avec `--no-apps`)
 - Mises à jour APT sans question (les fichiers de config locaux sont conservés)
 - Utilisable en non interactif (cron, Ansible, ssh sans terminal) : aucune question n’est posée
-- Détection si un redémarrage est requis (y compris noyau installé ≠ noyau actif)
+- Détection si un redémarrage est requis (notamment si un noyau plus récent de la même famille est installé)
 - Résumé final : paquets mis à jour (version avant → après), installés et supprimés
 - Fichier de log `/var/log/update-linux.log` avec le résumé et l’issue de chaque exécution
-- Redémarrage automatique (avec barre de progression)
+- Redémarrage automatique contrôlé
 - **Cluster Proxmox VE : pas de redémarrage tant que le cluster n’est pas sain**
 - Options pour forcer ou ignorer le redémarrage
 - Mise à jour automatique du script depuis GitHub (désactivable avec `--no-self-update`)
@@ -83,7 +83,7 @@ Dans un conteneur (LXC, Docker, Podman, WSL), la vérification du noyau est igno
 Si rien n’a changé, le résumé tient en une ligne :
 
 ```
-📋 Résumé : le système était déjà à jour, aucun paquet modifié (APT, 12 s).
+📋 Résumé : aucun changement observé (APT, 12 s).
 ```
 
 - Le script compare la liste des paquets installés avant et après la mise à jour (`dpkg-query`, `rpm -qa`, `pacman -Q`, `flatpak list`, `snap list`). Ça fonctionne de la même façon sur toutes les distributions et inclut les dépendances installées et les paquets retirés par `autoremove`.
@@ -100,7 +100,7 @@ Le résumé est aussi ajouté à la fin de `/var/log/update-linux.log` (variable
 ══════ 2026-11-29 04:00:12 — pve1 — update 2.47.0 ══════
 Options : --no-reboot
 
-📋 Résumé : le système était déjà à jour, aucun paquet modifié (APT, 14 s).
+📋 Résumé : aucun changement observé (APT, 14 s).
 
 ══════ 2026-12-06 04:00:09 — pve1 — update 2.47.0 ══════
 
@@ -110,13 +110,13 @@ Options : --no-reboot
 🖥️  pve1 — Debian GNU/Linux 12 (bookworm) — APT — durée : 3 min 42 s
 ...
 🔁 Redémarrage : nécessaire (nouveau noyau)
-🔁 Redémarrage lancé (04:16:31).
+🔁 Redémarrage demandé avec succès (04:16:31).
 ```
 
-- La dernière ligne du bloc indique l’issue : redémarrage lancé, annulé (cluster Proxmox pas sain), reporté, non effectué (`--no-reboot`), interruption (Ctrl+C) ou échec de la mise à jour avec son code de sortie.
+- La dernière ligne du bloc indique l’issue : redémarrage demandé, annulé (cluster Proxmox pas sain), reporté, non effectué (`--no-reboot`), interruption (Ctrl+C) ou échec de la mise à jour avec son code de sortie.
 - Au-delà de `LOG_MAX_SIZE` (1 Mio par défaut), le log est renommé en `update-linux.log.1` et un nouveau fichier commence. Une seule archive est gardée.
 - Un problème d’écriture affiche un avertissement mais n’arrête jamais le script.
-- Pour désactiver le log : option `--no-log`, ou `LOG_FILE=""` en haut du script.
+- Pour désactiver le log : option `--no-log`, ou `LOG_FILE=` dans `/etc/update-linux.conf`.
 - Pour lire les derniers résumés : `tail -n 60 /var/log/update-linux.log`
 
 ---
@@ -134,23 +134,27 @@ Après la mise à jour des paquets du système, le script met aussi à jour les 
 
 - Un échec (par exemple `snapd` qui ne tourne pas dans un conteneur) affiche un avertissement ⚠️ mais **n’arrête pas** le script : le redémarrage éventuel se fait quand même.
 - Lancé directement en root (cron de root par exemple), le script ne met à jour que les Flatpak système : les Flatpak installés par un utilisateur avec `--user` ne sont pas touchés.
-- Pour désactiver cette étape : option `--no-apps`, ou `UPDATE_APPS=false` en haut du script.
+- Pour désactiver cette étape : option `--no-apps`, ou `UPDATE_APPS=false` dans `/etc/update-linux.conf`.
 
 ---
 
 ## 🖧 Cluster Proxmox VE
 
-Sur un nœud membre d’un cluster (présence de `/etc/pve/corosync.conf`), avant un redémarrage automatique, le script attend d’abord un délai aléatoire entre 0 et `PVE_REBOOT_MAX_DELAY` secondes (15 minutes par défaut). Ainsi, des nœuds planifiés à la même heure ne redémarrent pas ensemble. Ce délai ne s’applique pas quand tu réponds « o » à la question de redémarrage.
+Le playbook Ansible `update_proxmox.yml` traite un seul hôte à la fois dans l’ordre de l’inventaire. Il contrôle l’état du nœud avant les mises à jour, juste avant le redémarrage et dès le retour de l’hôte. Dès que les contrôles réussissent, il passe au suivant. Une erreur arrête la séquence.
 
-Il vérifie ensuite que le cluster est sain :
+- Les services `pve-cluster`, `pvedaemon`, `pveproxy` et `pvestatd` doivent être actifs.
+- Dans un cluster, Corosync doit être actif, le quorum atteint, tous les votes présents et chaque membre en ligne.
+- Si Ceph est configuré, la commande `ceph health` doit renvoyer `HEALTH_OK`. Un outil requis absent ou un état inconnu bloque le redémarrage.
 
-- quorum atteint (`pvecm status` → `Quorate: Yes`) ;
-- tous les nœuds présents (`Total votes` = `Expected votes`) ;
-- Ceph en `HEALTH_OK`, s’il est utilisé sur le cluster.
+Le premier contrôle est immédiat. Après un échec, nouvel essai toutes les 5 secondes pendant au plus 30 minutes par contrôle, temps des sondes inclus. Le module de redémarrage Ansible conserve son propre délai de reconnexion. Un hôte Proxmox autonome vérifie ses services et Ceph si nécessaire.
 
-Tant que ce n’est pas le cas, il attend et revérifie toutes les `PVE_HEALTH_INTERVAL` secondes (30 par défaut). Au bout de `PVE_HEALTH_TIMEOUT` secondes (30 minutes par défaut), il abandonne **sans redémarrer** et se termine avec le code 3.
+### Coordination avec les exécutions locales
 
-💡 Le délai aléatoire réduit fortement le risque, sans l’annuler : un nœud qui commence à redémarrer reste compté dans le cluster tant qu’il n’est pas arrêté (arrêt des VM compris). Pour être tranquille, décale aussi les horaires de cron entre les nœuds (par exemple 30 minutes d’écart).
+Le script et le rôle Ansible réservent le redémarrage sous verrou Proxmox. Le fichier partagé `/etc/pve/priv/update-linux-reboot` conserve le nom du nœud et son identifiant de démarrage. Pour avancer, il faut confirmer un nouvel identifiant et des services actifs, localement ou par SSH avec la clé d’hôte connue de Proxmox. Un serveur encore joignable durant son arrêt garde ainsi la réservation. Le playbook libère le témoin après le retour du nœud. En exécution locale, le prochain candidat le remplace après vérification.
+
+Installer la version 2.48.5 ou ultérieure sur tous les nœuds avant de coordonner des lancements locaux. En cas de demandes indépendantes, le premier à obtenir le verrou passe en premier. Pour imposer l’ordre, utiliser le playbook. Une commande de redémarrage extérieure à ces deux chemins ne participe pas au verrou.
+
+Si un redémarrage est interrompu, vérifier le témoin, l’identifiant actuel dans `/proc/sys/kernel/random/boot_id` sur le nœud concerné, ses services, le quorum et Ceph. Le témoin n’expire jamais automatiquement. Ne le retirer manuellement qu’après avoir confirmé qu’aucun arrêt ni traitement concurrent n’est en cours et que le cluster est sain.
 
 ---
 
@@ -164,13 +168,21 @@ Tant que ce n’est pas le cas, il attend et revérifie toutes les `PVE_HEALTH_I
 | `--no-apps`        | Ne pas mettre à jour les Flatpak et les Snap                 |
 | `--no-self-update` | Ne pas vérifier ni installer de nouvelle version du script   |
 | `--no-log`         | Ne pas écrire le résumé dans le fichier de log               |
+| `--version`        | Affiche la version sans connexion réseau                     |
 | `--help`, `-h`     | Affiche l’aide sans exécuter la mise à jour                  |
 
 ---
 
 ## 🛠️ Variables configurables
 
-Les variables suivantes peuvent être modifiées en haut du script :
+Conserver les réglages dans `/etc/update-linux.conf`, fichier administré par root. Avant de remplacer une ancienne version personnalisée, reporter les réglages à conserver dans ce fichier. Une ligne par valeur, sans espaces autour du signe égal, guillemets ni commentaire en fin de ligne. Les lignes vides et celles commençant par `#` sont ignorées. Une clé inconnue ou une valeur invalide interrompt le lancement. Les options explicites ont priorité et `--no-reboot` empêche aussi un redémarrage forcé.
+
+```ini
+AUTO_REBOOT=false
+PACKAGE_TIMEOUT=3600
+```
+
+Les durées sont exprimées en secondes. Chaque commande de gestion des paquets a son propre délai. Après un dépassement, vérifier l’état du gestionnaire de paquets avant une nouvelle tentative.
 
 | Variable              | Valeur par défaut | Description                                                      |
 |-----------------------|-------------------|------------------------------------------------------------------|
@@ -180,10 +192,13 @@ Les variables suivantes peuvent être modifiées en haut du script :
 | `SELF_UPDATE`         | `true`            | Auto-mise à jour du script depuis GitHub                         |
 | `UPDATE_APPS`         | `true`            | Mise à jour des Flatpak et des Snap                              |
 | `PVE_HEALTH_TIMEOUT`  | `1800`            | Cluster Proxmox : attente maximale (s) d’un cluster sain         |
-| `PVE_HEALTH_INTERVAL` | `30`              | Cluster Proxmox : intervalle (s) entre deux vérifications        |
-| `PVE_REBOOT_MAX_DELAY`| `900`             | Cluster Proxmox : délai aléatoire max (s) avant redémarrage auto (`0` = aucun) |
+| `PVE_HEALTH_INTERVAL` | `5`               | Cluster Proxmox : intervalle (s) entre deux vérifications        |
+| `PACKAGE_TIMEOUT`     | `3600`            | Commande de mise à jour ou de nettoyage des paquets |
+| `APP_TIMEOUT`         | `1200`            | Commande Flatpak ou Snap |
+| `SNAPSHOT_TIMEOUT`    | `60`              | Lecture des inventaires |
+| `PROBE_TIMEOUT`       | `30`              | Contrôles du système et commande de redémarrage |
 | `SUMMARY_MAX_LINES`   | `20`              | Résumé final : nombre maximal de lignes par section              |
-| `LOG_FILE`            | `/var/log/update-linux.log` | Fichier de log du résumé (`""` = pas de log)           |
+| `LOG_FILE`            | `/var/log/update-linux.log` | Fichier de log du résumé (`LOG_FILE=` désactive le log)           |
 | `LOG_MAX_SIZE`        | `1048576`         | Taille (octets) au-delà de laquelle le log est archivé en `.1`   |
 
 ---
@@ -195,17 +210,44 @@ Les variables suivantes peuvent être modifiées en haut du script :
 | `0`  | Succès                                                         |
 | `1`  | Erreur (option inconnue, pas de sudo, autre exécution en cours…) |
 | `2`  | Distribution ou gestionnaire de paquets non pris en charge     |
-| `3`  | Redémarrage annulé : cluster Proxmox pas sain                  |
+| `3`  | Redémarrage bloqué par le contrôle Proxmox |
+| `4`  | Bilan partiel, consulter les avertissements du journal |
+| `124`, `137` | Délai dépassé ou arrêt forcé d’une commande bloquante |
+
+Une transaction ou une commande de redémarrage en échec peut aussi transmettre directement son propre code. Un inventaire défaillant désactive la comparaison correspondante. Le script poursuit les autres phases si la mise à jour des applications ou du script échoue.
 
 ---
 
 ## 🚀 Installation
 
-Exécute cette commande sur n’importe quelle machine :
+Prérequis principaux pour l’installation et les mises à jour signées — Bash, GNU coreutils, `flock`, curl et OpenSSL. Proxmox nécessite également Python 3 et ses modules Perl Proxmox habituels. Un verrou local dans `/run/update-linux/run.lock` couvre aussi la relance après remplacement du script.
+
+Obtenir d’abord la clé publique `update-release.pem` par un canal de confiance, puis lancer ces commandes depuis le dossier qui la contient. Le rôle Ansible `scripts` fournit sa propre copie de la clé.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/pamart/update-linux/main/update -o /tmp/update
-sudo install -Dm755 /tmp/update /usr/local/bin/update
+(
+    set -e
+    dossier=$(mktemp -d)
+    trap 'rm -rf -- "$dossier"' EXIT
+    url=https://raw.githubusercontent.com/demoniak-network/update-linux/main/update
+    curl -q -fsSL --proto '=https' --max-time 30 "$url" -o "$dossier/update"
+    curl -q -fsSL --proto '=https' --max-time 30 "$url.sig" -o "$dossier/update.sig"
+    base64 -d "$dossier/update.sig" > "$dossier/signature"
+    openssl dgst -sha256 -verify update-release.pem -signature "$dossier/signature" "$dossier/update"
+    bash -n "$dossier/update"
+    sudo install -Dm755 "$dossier/update" /usr/local/bin/update
+)
+```
+
+La version 2.48.5 vérifie les versions ultérieures avec la clé publique intégrée avant le remplacement atomique. Les anciens scripts ne vérifient pas leur première migration. Pour les futures publications, signer le fichier définitif avec la clé privée conservée hors du dépôt, puis publier `update` et `update.sig` ensemble.
+
+```bash
+set -o pipefail
+openssl dgst -sha256 -sign "$CLE_PRIVEE" update | base64 > update.sig
+openssl dgst -sha256 -verify update-release.pem -signature <(base64 -d update.sig) update
+bash -n update
+shellcheck update
+python3 -m unittest discover -s tests
 ```
 
 Exemple en tâche planifiée (sans question, sans redémarrage automatique). Le résumé va dans `/var/log/update-linux.log` ; la sortie complète (détail d’`apt`, `dnf`…) peut être gardée dans un autre fichier :
@@ -218,8 +260,4 @@ Exemple en tâche planifiée (sans question, sans redémarrage automatique). Le 
 
 ## Nouveautés
 
-- **2.47.0** : fichier de log `/var/log/update-linux.log` avec le résumé et l’issue de chaque exécution (option `--no-log`).
-- **2.46.0** : résumé final de ce qui a été mis à jour (paquets, Flatpak, Snap), avec les versions avant et après.
-- **2.45.1** : délai aléatoire (15 minutes max) avant le redémarrage automatique d’un nœud de cluster Proxmox.
-- **2.45.0** : openSUSE (Zypper) et Arch (Pacman), Flatpak et Snap, protection des clusters Proxmox avant redémarrage, verrou d’exécution, option `--no-self-update`, prise en charge des dérivées (via `ID_LIKE`) et de `yum`, meilleure détection des conteneurs, corrections pour les exécutions non interactives et l’auto-mise à jour. Voir le [CHANGELOG](CHANGELOG.md).
-- **2025-08-11** : compatibilité conteneurs LXC : correction de la détection de noyau et ignorance du reboot côté conteneur.
+La [version 2.48.5](CHANGELOG.md) coordonne les redémarrages Proxmox dès le retour à un état sain et ajoute les mises à jour signées, les délais configurables et un bilan partiel explicite.
