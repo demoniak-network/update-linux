@@ -4,6 +4,13 @@ Toutes les modifications notables du script sont listées ici.
 
 ---
 
+## [2.48.6] – 2027-01-01
+- Correction du blocage en fin de mise à jour APT dans un terminal local ou SSH. Les commandes APT reçoivent une entrée vide et le script conserve le clavier pour la question de redémarrage.
+- Alignement de la bordure droite sur la ligne « Dépôt » du cadre d’aide.
+- Tests de non-régression avec un pseudo-terminal et contrôle de la largeur des lignes de l’aide.
+
+---
+
 ## [2.48.5] – 2026-12-30
 - Redémarrage Proxmox dès validation des services et de Ceph. En cluster, vérification du quorum, des membres, des votes et du nouveau démarrage du nœud précédent sous coordination avec Ansible.
 - Suppression du délai aléatoire. Contrôle immédiat puis nouvel essai toutes les cinq secondes en cas de besoin.

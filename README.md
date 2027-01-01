@@ -260,4 +260,4 @@ Exemple en tâche planifiée (sans question, sans redémarrage automatique). Le 
 
 ## Nouveautés
 
-La [version 2.48.5](CHANGELOG.md) coordonne les redémarrages Proxmox dès le retour à un état sain et ajoute les mises à jour signées, les délais configurables et un bilan partiel explicite.
+La [version 2.48.6](CHANGELOG.md) corrige le blocage d’APT en fin de mise à jour dans un terminal local ou SSH. Les commandes APT gardent leur affichage et leur délai de sécurité. Le cadre d’aide est de nouveau aligné sur 78 colonnes.

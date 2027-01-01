@@ -1,6 +1,7 @@
 """Run the Bash script in a private directory with simulated system commands."""
 import fcntl
 import os
+import pty
 from pathlib import Path
 import shutil
 import subprocess
@@ -33,6 +34,7 @@ printf 'ii \tbase:amd64\t1.0\n'
 ''')
         self.stub('apt', '''
 echo "apt $*" >>calls
+if [[ -t 0 ]]; then echo APT_TTY >>calls; fi
 [[ $FAULT != aptfail ]] || exit 100
 [[ $FAULT != timeout ]] || exec /usr/bin/sleep 20
 if [[ "$*" == *full-upgrade* ]]; then touch changed; fi
@@ -68,10 +70,10 @@ case "$*" in *update.sig*) cat replacement.sig > "${!#}" ;; *) cat replacement >
         path.write_text('#!/bin/bash\n' + body + '\n')
         path.chmod(0o700)
 
-    def execute(self, fault='', code=0, args=('--no-self-update',)):
+    def execute(self, fault='', code=0, args=('--no-self-update',), stdin=subprocess.DEVNULL):
         r = subprocess.run(['/bin/bash', self.script, *args], cwd=self.root,
                            env=dict(PATH=str(self.bin), HOME=str(self.root), TMPDIR=str(self.root),
-                                    FAULT=fault, LC_ALL='C.UTF-8'), stdin=subprocess.DEVNULL,
+                                    FAULT=fault, LC_ALL='C.UTF-8'), stdin=stdin,
                            timeout=8, capture_output=True, text=True)
         self.assertEqual(r.returncode, code, r.stdout[-650:] + r.stderr)
         for name, attr in [('calls', 'calls'), ('update-linux.log', 'log')]:
@@ -84,6 +86,19 @@ case "$*" in *update.sig*) cat replacement.sig > "${!#}" ;; *) cat replacement >
         self.assertIn('APT::Update::Error-Mode=any update', self.calls)
         self.assertIn('full-upgrade', self.calls)
         self.assertNotIn('REBOOT_MOCK', self.calls)
+
+    def test_apt_terminal(self):
+        # APT ne doit pas modifier le terminal que le script utilise ensuite.
+        self.config.write_text('AUTO_REBOOT=false\n')
+        self.request.touch()
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        os.write(master, b'o\n')
+        self.execute(stdin=slave)
+        self.assertEqual(self.calls.count('apt '), 4)
+        self.assertNotIn('APT_TTY', self.calls)
+        self.assertIn('REBOOT_MOCK', self.calls)
 
     def test_apps(self):
         self.execute('apps', 4)
@@ -161,6 +176,15 @@ case "$*" in *update.sig*) cat replacement.sig > "${!#}" ;; *) cat replacement >
     def test_cli(self):
         self.execute(args=('--no-self-update', '--no-reboot', '--force-reboot'))
         self.assertNotIn('REBOOT_MOCK', self.calls)
+
+    def test_help_alignment(self):
+        # La copie de test remplace le chemin de configuration par un chemin plus long.
+        lines = subprocess.check_output(
+            ['/bin/bash', ROOT / 'update', '--help'], text=True, timeout=5
+        ).splitlines()
+        self.assertEqual(len(lines[0]), 78)
+        for line in lines:
+            self.assertEqual(len(line), len(lines[0]), line)
 
     def test_version(self):
         self.assertEqual(self.execute(args=('--version',)).strip(), SOURCE.splitlines()[1].split()[-1])

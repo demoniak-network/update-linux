@@ -1,5 +1,5 @@
 #!/bin/bash
-# Version: 2.48.5
+# Version: 2.48.6
 
 # Valeurs par défaut. Conserver les réglages locaux dans /etc/update-linux.conf.
 AUTO_REBOOT=true          # Redémarrage automatique si nécessaire
@@ -68,7 +68,7 @@ show_help() {
 ┌────────────────────────────────────────────────────────────────────────────┐
 │ Script de mise à jour système Linux                                        │
 │ Auteur : Frédéric Pamart                                                   │
-│ Dépôt : https://github.com/demoniak-network/update-linux                    │
+│ Dépôt : https://github.com/demoniak-network/update-linux                   │
 │                                                                            │
 │ Options disponibles :                                                      │
 │   --no-reboot      Ne pas redémarrer automatiquement après la mise à jour  │
@@ -97,7 +97,7 @@ done
 # Options traitées avant tout (--help sans accès réseau)
 for arg in "${ARGS[@]}"; do
     case "$arg" in
-        --version) echo "2.48.5"; exit 0 ;;
+        --version) echo "2.48.6"; exit 0 ;;
         --help|-h)
             show_help
             exit 0
@@ -984,10 +984,15 @@ case "$PKG_MGR" in
         # Les options dpkg gardent les fichiers de config locaux sans poser de question.
         APT=(env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt)
         DPKG_OPTS=(-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
-        limited "$PACKAGE_TIMEOUT" "${APT[@]}" -o APT::Update::Error-Mode=any update
-        limited "$PACKAGE_TIMEOUT" "${APT[@]}" "${DPKG_OPTS[@]}" full-upgrade -y
-        limited "$PACKAGE_TIMEOUT" "${APT[@]}" "${DPKG_OPTS[@]}" autoremove -y
-        limited "$PACKAGE_TIMEOUT" "${APT[@]}" clean
+        # timeout place APT dans un groupe en arrière-plan. Si APT restaure
+        # les réglages du terminal sur son entrée, SIGTTOU suspend le groupe.
+        # Isoler uniquement cette entrée et garder le délai pour tout le groupe.
+        {
+            limited "$PACKAGE_TIMEOUT" "${APT[@]}" -o APT::Update::Error-Mode=any update
+            limited "$PACKAGE_TIMEOUT" "${APT[@]}" "${DPKG_OPTS[@]}" full-upgrade -y
+            limited "$PACKAGE_TIMEOUT" "${APT[@]}" "${DPKG_OPTS[@]}" autoremove -y
+            limited "$PACKAGE_TIMEOUT" "${APT[@]}" clean
+        } </dev/null
         ;;
     dnf)
         echo "➡ Mise à jour avec DNF"
